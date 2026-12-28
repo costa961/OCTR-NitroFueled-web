@@ -189,6 +189,7 @@ I V maskload64(uint64_t a,V m){uint64_t r[2]={0},k=movmskpd(m);for(int i=0;i<2;+
 I void maskstore32(uint64_t a,V m,V v){uint32_t r[4],k=movmskps(m);wasm_v128_store(r,v);for(int i=0;i<4;++i)if(k>>i&1)ST32(a+4*i,r[i]);}
 I void maskstore64(uint64_t a,V m,V v){uint64_t r[2],k=movmskpd(m);wasm_v128_store(r,v);for(int i=0;i<2;++i)if(k>>i&1)ST64(a+8*i,r[i]);}
 /* the runtime */
+extern volatile uint32_t settings[16];         /* what the player chose before the start: options.py, boot_services.h */
 void icall(Ctx*c,uint64_t address);              /* the function at a guest address */
 void trap(Ctx*c,uint64_t address);               /* int3, ud2, code that has no translation */
 uint64_t guest_tsc(void); void guest_cpuid(uint32_t leaf,uint32_t sub,uint32_t*out);

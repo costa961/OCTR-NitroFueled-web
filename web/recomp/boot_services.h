@@ -4,6 +4,11 @@
 #define E32(n) ((uint64_t)(uint32_t)(n))
 F(new_id){(void)c;static uint32_t ids;return __atomic_add_fetch(&ids,1,5);}
 /* users and the system */
+/* the page writes this before the first thread starts: 0 language, 1 screen refreshes for each frame, 2 to 8 and 10 changes to the program
+ * (options.py), 9 the console is a PS4 Pro, which draws in the size asked for */
+volatile uint32_t settings[16]={1,1};
+EXPORT(settings_at) uint64_t settings_at(void){return (uint64_t)settings;}
+F(neo_mode){(void)c;return settings[9];}
 /* the page writes this, for each of four players: buttons as the console's bits, the four stick bytes, the two trigger bytes, and whether
  * there is such a player: the first always, the others while they have a controller */
 static volatile uint32_t pad_now[4][4]={{0,0x80808080,0,1},{0,0x80808080,0,0},{0,0x80808080,0,0},{0,0x80808080,0,0}};
@@ -15,8 +20,8 @@ F(user_name){static const char name[]="Player 1";uint32_t u=A0;if(u<1||u>4||!A1)
 /* who came or went since the program last asked */
 F(user_event){static uint32_t told;static Lock l;if(!A0)return E32(0x80960005);uint32_t r=E32(0x80960007);lock(&l);
     for(int u=1;u<=4;++u)if((told>>u&1)!=there(u)){told^=1u<<u;D(A0)=!(told>>u&1);D(A0+4)=u;r=0;break;}unlock(&l);return r;}
-F(system_param){if(!A1)return E32(0x80a10003);uint32_t v;switch((uint32_t)A0){   /* language: US English; times: UTC */
-    case 1:case 2:case 3:case 1000:v=1;break;case 4:case 5:case 7:v=0;break;default:STOP("system parameter %d",A0);}D(A1)=v;return 0;}
+F(system_param){if(!A1)return E32(0x80a10003);uint32_t v;switch((uint32_t)A0){   /* times: UTC */
+    case 1:v=settings[0];break;case 2:case 3:case 1000:v=1;break;case 4:case 5:case 7:v=0;break;default:STOP("system parameter %d",A0);}D(A1)=v;return 0;}
 F(system_status){if(!A0)return E32(0x80a10003);__builtin_memset(P(A0),0,12);return 0;}
 F(system_event){return A0?E32(0x80a10004):E32(0x80a10003);}
 /* network: the cable is unplugged */
@@ -158,7 +163,16 @@ static uint64_t dialog_end(int i){if(!dialogs[i].ready)return E32(0x80b80003);di
 #define DIALOG(n,i) F(n##_dialog_init){(void)c;return dialog_init(i);} F(n##_dialog_open){(void)c;return dialog_open(i);} F(n##_dialog_status){(void)c;return dialogs[i].status;} F(n##_dialog_end){(void)c;return dialog_end(i);}
 DIALOG(msg,1) DIALOG(save,2) DIALOG(profile,3) DIALOG(commerce,4) DIALOG(browser,6) DIALOG(invite,7) DIALOG(signin,8) DIALOG(custom,9)
 F(msg_dialog_result){if(!dialogs[1].ready)return E32(0x80b80003);if(!A0)return E32(0x80b80001);D(A0+4)=0;D(A0+8)=1;__builtin_memset(P(A0+12),0,32);return 0;}
-F(ime_open){(void)c;STOP("the program asks for text: the keyboard dialog is not written yet");}
+/* text entry: the page shows a field of its own (page/game.mjs) and answers here. state: 0 none, 1 asked, 2 answered */
+static struct { uint32_t state,cancelled,max; uint16_t title[128],text[256]; } asked; static uint64_t asked_at;
+EXPORT(ime) uint64_t ime(void){return (uint64_t)&asked;}
+static void copy16(uint64_t to,uint64_t from,uint32_t max){uint32_t n=0;if(from)for(;n<max&&LD16(from+2*n);++n)ST16(to+2*n,LD16(from+2*n));ST16(to+2*n,0);}
+F(ime_open){uint64_t p=A0,to=p?Q(p+40):0;uint32_t max=p?LD32(p+36):0;if(!to||!max)return E32(0x80bc0004);if(__atomic_load_n(&asked.state,5)==1)return E32(0x80bc0003);
+    asked_at=to;asked.max=max<255?max:255;asked.cancelled=0;copy16((uint64_t)asked.title,Q(p+72),127);copy16((uint64_t)asked.text,to,asked.max);
+    __atomic_store_n(&asked.state,1,5);return 0;}
+F(ime_status){(void)c;uint32_t s=__atomic_load_n(&asked.state,5);if(s==2&&asked_at){if(!asked.cancelled)copy16(asked_at,(uint64_t)asked.text,asked.max);asked_at=0;}return s;}
+F(ime_result){if(ime_status(c)!=2)return E32(0x80bc0101);if(A0)D(A0)=asked.cancelled;return 0;}
+F(ime_end){(void)c;__atomic_store_n(&asked.state,0,5);asked_at=0;return 0;}
 /* ---- trophies: which ones are unlocked, kept as 128 bits in a file of the user ---- */
 #include "../../src/ctr_trophies.h"
 static struct { uint32_t flags[4]; int loaded; Lock l; } trophies;

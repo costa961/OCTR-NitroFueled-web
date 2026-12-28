@@ -6,7 +6,7 @@ Needs: a decrypted dump of your own, Python packages capstone and ziglang, Node 
 """
 import argparse, hashlib, json, os, pathlib, shutil, struct, subprocess, sys, time
 
-import gnm, spike, translate
+import gnm, options, spike, translate
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -38,6 +38,20 @@ def atrac9():
     sys.exit('third_party/LibAtrac9 is empty: git submodule update --init third_party/LibAtrac9')
 
 
+def parameters(out):
+    sfo = (out / 'game/sce_sys/param.sfo').read_bytes()
+    keys, data, count = struct.unpack_from('<3I', sfo, 8)
+    values = {}
+    for k in range(count):
+        key, _, length, _, at = struct.unpack_from('<HHIII', sfo, 20 + 16 * k)
+        values[sfo[keys + key:].split(b'\0')[0].decode()] = sfo[data + at:data + at + length]
+    return values
+
+
+def title(out):
+    return parameters(out)['TITLE_ID'].rstrip(b'\0').decode()
+
+
 def boot_table(out):
     program = translate.Linked(out)
     names = {}
@@ -50,15 +64,9 @@ def boot_table(out):
                     '_init_env atexit __cxa_atexit exit __cxa_finalize __cxa_guard_acquire __cxa_guard_release '
                     '__cxa_guard_abort memset memcpy memmove memcmp strlen'.split()))
     rows = [(n, host.get(n.split('#')[0]) or names.get(n, '?')) for n in program.names]
-    sfo = (out / 'game/sce_sys/param.sfo').read_bytes()
-    keys, data, count = struct.unpack_from('<3I', sfo, 8)
-    values = {}
-    for k in range(count):
-        key, _, length, _, at = struct.unpack_from('<HHIII', sfo, 20 + 16 * k)
-        values[sfo[keys + key:].split(b'\0')[0].decode()] = sfo[data + at:data + at + length]
+    values = parameters(out)
     params = [3] + [int.from_bytes(values.get(f'USER_DEFINED_PARAM_{k}', b''), 'little') for k in range(1, 5)]
-    title = values['TITLE_ID'].rstrip(b'\0').decode()
-    text = (f'#define TITLE_ID "{title}"\nstatic const uint32_t APP_PARAMS[5]={{{",".join(map(str, params))}}};\n'
+    text = (f'#define TITLE_ID "{title(out)}"\nstatic const uint32_t APP_PARAMS[5]={{{",".join(map(str, params))}}};\n'
             f'#define NIMPORTS {len(rows)}\n#define STUBS UINT64_C({program.STUBS:#x})\n#define DATA UINT64_C({program.DATA:#x})\n'
             f'#define ENTRY UINT64_C({program.entry:#x})\n#define PROCPARAM UINT64_C({program.procparam:#x})\n'
             f'#define NMODULES {len(program.modules)}\n'
@@ -77,6 +85,7 @@ def main():
     ap.add_argument('--node', default='node')
     ap.add_argument('--out', default=HERE.parent / 'out/boot', type=pathlib.Path)
     ap.add_argument('--shaders', default=HERE.parent / 'out/shaders', type=pathlib.Path, help='made by web/shaders/translate.py and wgsl.py')
+    ap.add_argument('--mods', type=pathlib.Path, help="a folder of patches (*.xml, the native port's format) to build in")
     ap.add_argument('--seconds', type=int, default=60)
     ap.add_argument('--keep', action='store_true', help='keep the translated code: only the runtime changed')
     ap.add_argument('--build-only', action='store_true', help='make it, do not run it')
@@ -87,6 +96,7 @@ def main():
         boot_table(out)
     else:
         link(out, args.root)
+        options.save(out, title(out), args.mods)
         info, missing = translate.generate(str(out), out, spike.JOBS)
         print(f'[{time.time() - start:4.0f}s] translated {sum(f[7] for f in info)} of {len(info)} functions; not yet: {dict(missing.most_common(6))}')
         boot_table(out)
@@ -96,7 +106,8 @@ def main():
     print(f'[{time.time() - start:4.0f}s] module: {(out / "boot.wasm").stat().st_size / 1e6:.0f} MB', flush=True)
     # so that the page can tell whether a game is the one this was made from
     translate._write(out / 'made_from.json', json.dumps({'title': (out / 'boot_table.h').read_text(encoding='utf-8').split('"')[1],
-                                                         'eboot': hashlib.sha256((out / 'game/eboot.bin').read_bytes()).hexdigest()}))
+                                                         'eboot': hashlib.sha256((out / 'game/eboot.bin').read_bytes()).hexdigest(),
+                                                         'options': {f: sorted(v) for f, v in options.load(out)[0].items()}}))
     if args.build_only:
         return 0
     return subprocess.run([args.node, str(HERE / 'boot.mjs'), str(out), str(args.seconds), *map(str, args.root)]).returncode

@@ -29,7 +29,7 @@ if (!target) { console.log('the browser did not start'); end(2) } else {
   await send('Runtime.enable'); await send('Inspector.enable'); await send('Page.enable'); await send('Page.navigate', { url })
   if (process.env.FOLDER) {
     const node = async (selector) => { for (;;) { const { root } = await send('DOM.getDocument'), r = root && await send('DOM.querySelector', { nodeId: root.nodeId, selector }); if (r?.nodeId) return r.nodeId; await new Promise((r) => setTimeout(r, 200)) } }
-    await node('#choose:not([hidden])'); await send('DOM.setFileInputFiles', { files: [process.env.FOLDER], nodeId: await node('#folder') })
+    await node('#pick:not([hidden])'); await send('DOM.setFileInputFiles', { files: [process.env.FOLDER], nodeId: await node('#folder') })
     await node('#play:not([hidden])'); if (picture) await shot(); await send('Runtime.evaluate', { expression: "document.getElementById('play').click()", userGesture: true })
   }
   if (process.env.COMMANDS) { let done = 0; fs.writeFileSync(process.env.COMMANDS, ''); setInterval(() => { const l = fs.readFileSync(process.env.COMMANDS, 'utf8').split('\n').slice(0, -1); for (; done < l.length; ++done) send('Runtime.evaluate', { expression: l[done] }) }, 100) }

@@ -29,14 +29,15 @@ if (typeof AudioWorkletProcessor !== 'undefined') registerProcessor('program', c
     return true
   }
 })
-export async function sound({ memory, table, log, recorded }) {
-  const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+/** context: the page's, made while it was being clicked. volume(0 to 1) is this computer's own; stream() is the sound for the friends */
+export async function sound({ context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }), memory, table, log, recorded }) {
   await context.audioWorklet.addModule(new URL('sound.mjs', import.meta.url))
   const node = new AudioWorkletNode(context, 'program', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { buffer: memory.buffer, table } })
   node.port.onmessage = ({ data: d }) => d.record ? recorded(d.record) : log(`sound: level ${d.level.toFixed(4)}, peak ${d.peak.toFixed(2)}, ran dry ${d.empty} times`)
-  node.connect(context.destination)
+  const level = context.createGain(); node.connect(level).connect(context.destination)
   // a browser plays nothing before the person touches the page
   const wake = () => { if (context.state !== 'running') context.resume() }
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, wake)
-  wake(); return { context, node }
+  let far = null
+  wake(); return { context, node, volume: (v) => { level.gain.value = v }, stream: () => { if (!far) node.connect(far = context.createMediaStreamDestination()); return far.stream } }
 }

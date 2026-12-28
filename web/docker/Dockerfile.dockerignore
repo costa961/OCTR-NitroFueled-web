@@ -1,0 +1,15 @@
+# only what the build and the server use; never web/out or a game
+*
+!third_party/gcn2hlsl
+!src
+!gpu/shadps4
+!gpu/shim
+!patches
+!tools
+!scripts
+!web
+web/out
+web/tests
+**/__pycache__
+**/*.pkg
+**/ryunet_online.key

@@ -11,6 +11,7 @@ from capstone import x86
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'tools'))
 import feasibility
+import options
 
 IMAGE = 0x20000000  # where the harness maps the program, natively and in WebAssembly
 R64 = 'rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15'.split()
@@ -985,6 +986,10 @@ class Linked(Program):
         for at, old, new in PATCHES:
             if out[at:at + len(old) // 2].hex() == old:
                 out[at:at + len(new) // 2] = bytes.fromhex(new)
+        self.options, mods = options.load(folder)
+        self.sites = sorted(at for values in self.options.values() for lines in values.values() for at, _ in lines)
+        for at, data in mods:
+            out[at:at + len(data)] = data
         self.image, self.listed = bytes(out), {}
         files = [(0, folder / 'game/eboot.bin')] + [
             (m[0], folder / 'game/sce_module' / f) for m, f in zip(self.modules, self.MODULES, strict=True)]
@@ -1068,6 +1073,39 @@ PATCHES = [(0x14e610d, 'b807000000', 'b818000000'),   # Core/@archiveNumWorkItem
            (0x14e6538, 'bec0030000', 'bef00f0000')]   # the job threads that decompress them: 4 (6 to 9) -> 8 (4 to 11)
 
 
+def _changed(f, code):
+    """Adds the function as each choice of the page changes it (options.py), and what picks one of them."""
+    choices, sites = getattr(_program, 'options', {}), getattr(_program, 'sites', ())
+    first, last = f.insns[0].address, f.insns[-1].address + f.insns[-1].size
+    k = bisect.bisect_left(sites, first)
+    if k == len(sites) or sites[k] >= last:
+        return
+    inside = lambda at: any(i.address <= at < i.address + i.size for i in f.insns)
+    found = [(field, value, lines) for field, values in choices.items() for value, lines in values.items()
+             if any(inside(at) for at, _ in lines)]
+    if not found:
+        return
+    if len({field for field, _, _ in found}) > 1:
+        raise ValueError(f'two choices change the function at {f.start:x}')
+    image, pick = _program.image, ''
+    for field, value, lines in found:
+        changed = bytearray(image)
+        for at, data in lines:
+            changed[at:at + len(data)] = data
+        _program.image = bytes(changed)
+        try:
+            g = _program.function(f.start, _known)
+        finally:
+            _program.image = image
+        text = g.c().replace(f'void F_{f.start:x}(', f'static void F_{f.start:x}_{value}(', 1)
+        for number, k in options.NUMBERS.items():
+            text = re.sub(rf'\bU?INT64_C\((?:{number}|{number:#x})\)|\b(?:{number}|{number:#x})(?:[uUlL]+\b|\b)', f'((uint64_t)settings[{k}])', text)
+        code.insert(-1, text)
+        pick += f'if(settings[{options.FIELDS[field]}]=={value}){{F_{f.start:x}_{value}(c);return;}}'
+        yield g
+    code[-1] = code[-1].replace(f'(Ctx*c){{', f'(Ctx*c){{{pick}', 1)
+
+
 def _emit(job):
     path, starts = job
     code, used, info, missing = [], set(), [], collections.Counter()
@@ -1081,6 +1119,8 @@ def _emit(job):
             f = _program.function(a, _known)
             code.append(f.c())
             used |= f.callees
+            for g in _changed(f, code):
+                used |= g.callees
             info.append((a, f.size, len(f.insns), f.approx, f.varies, f.indirect, sorted(f.callees), True))
         except Unsupported as e:
             missing[str(e)] += 1

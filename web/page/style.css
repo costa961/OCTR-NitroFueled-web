@@ -1,0 +1,35 @@
+:root{color-scheme:dark;--back:#0b0b0d;--text:#e8e6e3;--quiet:#8f8f98;--accent:#f28c28;--line:#3a3a42}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--back);color:var(--text);font:15px/1.4 system-ui,sans-serif}
+#screen,#far{position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000}
+#start{position:fixed;inset:0;z-index:2;overflow-y:auto;background:var(--back);display:flex;flex-direction:column;text-align:center}
+#start>div{margin:auto;padding:24px 16px;box-sizing:border-box;width:min(620px,100%);display:flex;flex-direction:column;gap:13px;align-items:center}
+h1{margin:0;font-size:30px}p{margin:0;color:var(--quiet)}
+button{font:inherit;padding:10px 28px;border-radius:8px;border:1px solid transparent;background:var(--accent);color:#111;font-weight:600;cursor:pointer}
+button.other{background:transparent;color:var(--text);border-color:var(--line);font-weight:500;padding:8px 20px}
+button:disabled{opacity:.4;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.link{border:0;background:none;color:#aaa;font-weight:400;font-size:14px;text-decoration:underline;padding:4px 8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+select,input:not([type]),input[type=text]{font:inherit;background:#1a1a1f;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.setting,.switch{color:var(--quiet);font-size:14px;display:flex;gap:10px;align-items:center;justify-content:center}
+dialog .setting,dialog .switch{justify-content:space-between;margin:0 0 12px}
+.setting input[type=range]{accent-color:var(--accent);width:180px}
+.switch{cursor:pointer;user-select:none}
+.switch input{appearance:none;margin:0;width:40px;height:22px;border-radius:11px;background:var(--line);position:relative;cursor:pointer;flex:none}
+.switch input::before{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#d8d8dc;transition:transform .15s}
+.switch input:checked{background:var(--accent)}.switch input:checked::before{transform:translateX(18px);background:#fff}
+#problem,#said{color:#f0b36b;white-space:pre-line}#found{white-space:pre-line;font-size:14px}
+dialog{background:#16161b;color:var(--text);border:1px solid #33333b;border-radius:12px;padding:18px 20px;width:min(520px,calc(100vw - 32px));box-sizing:border-box;max-height:calc(100vh - 32px);overflow-y:auto}
+dialog::backdrop{background:#0009}dialog h2{margin:0 0 14px;font-size:18px}
+.note{font-size:13px;margin:0 0 12px}.bar{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.keytable{display:grid;grid-template-columns:1fr auto;gap:6px 16px;align-items:center;max-height:50vh;overflow-y:auto;padding:3px 6px 3px 3px;margin-bottom:12px}
+.keytable span{color:var(--quiet);font-size:14px}.keytable button{padding:4px 12px;min-width:120px}.waiting{border-color:var(--accent)!important;color:var(--accent)!important}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tab{padding:4px 14px;font-weight:500;background:transparent;color:var(--quiet);border-color:var(--line)}.tab.active{color:var(--text);border-color:var(--accent)}
+.address{display:flex;gap:8px;margin-bottom:12px}.address input{flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:13px}
+#ask label{display:block;margin-bottom:10px}#ask input{width:100%;box-sizing:border-box;padding:10px;font-size:16px}#ask small{display:block;margin-top:14px;color:var(--quiet)}#ask button{margin:12px 12px 0 0}
+#counter,#panel{position:fixed;top:8px;z-index:1;background:#000a;border-radius:6px;pointer-events:none}
+#counter{left:10px;padding:4px 8px;color:#7cfc7c;font:600 15px/1 ui-monospace,monospace}
+#panel{right:10px;max-width:340px;padding:8px 10px;font-size:13px;white-space:pre-line}
+#help,#log{position:fixed;left:16px;z-index:1;background:#000b;border-radius:8px;padding:12px 16px;font-size:14px}
+#help{bottom:16px;line-height:1.7}#log{top:16px;max-width:calc(100vw - 64px);white-space:pre-wrap;font:12px monospace}
+kbd{background:#333;border-radius:4px;padding:1px 6px;font:12px system-ui}

@@ -17,26 +17,69 @@ bring it, and what is made from it (`web/out`) is for you only. Do not publish i
 
 `<folder>` holds the game, its update and your add-ons, in any folders inside it.
 
+`--mods <folder>` builds in the patches of that folder (`*.xml`, the native port's format).
+
 ## Play
 
     python web/play.py
 
-The page asks for the same folder and starts. `python web/play.py <folder>` skips the question. The server answers this
-computer only. Saves are kept in the browser, under this address: clearing the site's data deletes them.
+The page shows a menu, asks for the same folder and starts. `python web/play.py <folder>` skips the question. The server
+answers this computer only.
 
-A controller works as it is; more controllers are players 2 to 4 (with one only, K makes the keyboard a player of its own). Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and
-back, Z brake, V triangle, Esc pause; F full screen, H the keys again, L messages.
+- **Language**, volume, full screen, a frame rate counter, and the logo videos at the start (off: the game begins sooner).
+- **Controls**: a key and a controller's button for each thing.
+- **Graphics**: the resolution of the scene, 60 or 30 frames a second, motion blur.
+- **Extras**, from the native port: everything unlocked (also what the Pit Stop sold, which needs the game's servers) and
+  the season events.
+- **Export / import saves**: they are kept in the browser, under this address, and clearing the site's data deletes them.
+
+A controller works as it is; more controllers are players 2 to 4 (with one only, K makes the keyboard a player of its own).
+Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and back, Z brake, Esc pause; F full
+screen, F2 options, H the keys again, L messages.
+
+Files that stand in for the game's: `python web/play.py <folder> --mods <files>`, where `<files>` is laid out as the game is
+(`archives/update3.pak`, say).
+
+## Play online with friends
+
+    python web/play.py <folder> --online
+
+One game, yours: *Play online with friends* in the menu (or F2 while you play) gives a link, and up to three friends who open
+it see and hear your game and are players 2 to 4 of its split screen. They need a browser, a controller or a keyboard, and
+nothing of the game. Picture, sound and controllers go from browser to browser (WebRTC); this server only introduces them.
+
+`--online` opens a second door, port 8081, on every network of this computer. It has the page friends join with and nothing
+of the game; port 8080 stays closed to others. Friends outside your network need port 8081 forwarded to this computer, or a
+name of yours with HTTPS (below), and `--guests-url <address>` for the link. To find each other the browsers ask Google's public STUN
+server; `CTR_ICE_SERVERS` names others, or a TURN relay for networks that let nothing in directly.
+
+The game's own online play is not there: see below.
+
+## In a container
+
+    copy web/docker/.env.example to web/docker/.env and say in it where your game is
+    docker compose -f web/docker/compose.yml up -d --build
+
+then http://127.0.0.1:8080/ in Chrome or Edge on the same computer. The first start makes the web version from your game, which
+takes some minutes (`docker compose -f web/docker/compose.yml logs -f`); it is kept in the volume `ctr-web_made`. The image
+holds nothing of the game, the volume does: it is for you only. `.env.example` tells how to let friends in, also with HTTPS
+under a name of yours (`--profile https`), and how to add mods. If Docker on Windows refuses with "additional privileges
+requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
 ## Not there yet
 
-Online play, text entry, the native port's mods and extra content. Something new on the screen may cause a short pause
-the first time, while the browser prepares it.
+- The game's own online play and its Pit Stop: both need the servers of a game online. The native port has them
+  through a community server (RyuNET), with an account there, over connections that a browser cannot open.
+- The native port's mods that change the program while it runs, and its mod packages (`mod.json`).
+- Something new on the screen may cause a short pause the first time, while the browser prepares it.
 
 ## How it is made
 
 - `recomp/`: `translate.py` turns the x86-64 program into C, `boot.c` and its headers are the console's system functions,
-  `gfx.h` records each draw, `lzma.h` unpacks the archives. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
+  `options.py` finds what the menu can change in the program, `gfx.h` records each draw, `lzma.h` unpacks the archives. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
 - `shaders/`: the console's shaders to HLSL (the port's translator), then to WGSL.
-- `page/`: the page, with one worker per thread of the game, one for its files and one that draws (`gpu.mjs`).
-- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
+- `page/`: the page (`menu.mjs`, `main.mjs`), with one worker per thread of the game, one for its files and one that draws
+  (`gpu.mjs`); `stream.mjs`, `session.mjs` and `guest.html` are the sessions with friends.
+- `play.py`, `tools/sessions.py`: the server and its two doors. `docker/`: the container.
+- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `saves_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
   load).

@@ -72,7 +72,18 @@ const descriptor = (w, at) => { // the console's texture descriptor (T#)
 const BLIT = `@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var<uniform> area: vec4f;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0); }
 @fragment fn copy(@builtin(position) p: vec4f) -> @location(0) vec4f { return textureLoad(t, vec2i(floor(p.xy) + area.xy), 0); }
-@fragment fn show(@builtin(position) p: vec4f) -> @location(0) vec4f { let d = vec2f(textureDimensions(t)); return vec4f(textureLoad(t, vec2i(floor(p.xy) * d / area.zw), 0).rgb, 1.0); }`
+fn seen(at: vec2f, size: vec2f) -> vec3f { // the picture at a pixel of one of another size: the mean of four places in what it covers
+  let s = vec2f(textureDimensions(t)) / size; let c = at * s; let o = s * 0.25;
+  return (textureLoad(t, vec2i(c - o), 0).rgb + textureLoad(t, vec2i(c + o), 0).rgb + textureLoad(t, vec2i(c + vec2f(o.x, -o.y)), 0).rgb + textureLoad(t, vec2i(c + vec2f(-o.x, o.y)), 0).rgb) * 0.25;
+}
+@fragment fn show(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(seen(p.xy, area.zw), 1.0); }
+// as video frames keep it (I420, BT.709): the light of each pixel, then below it the two colors at half the size, one under the other
+@fragment fn video(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  if (p.y < area.w) { return vec4f(dot(seen(p.xy, area.zw), vec3f(0.182586, 0.614231, 0.062007)) + 0.062745); }
+  if (p.x >= area.z * 0.5) { return vec4f(0.0); }
+  let second = p.y >= area.w * 1.5; let c = seen(vec2f(p.x, p.y - area.w * select(1.0, 1.5, second)), area.zw * 0.5);
+  return vec4f(dot(c, select(vec3f(-0.100644, -0.338572, 0.439216), vec3f(0.439216, -0.398942, -0.040274), second)) + 0.501961);
+}`
 
 /** remembers what was found for some whole numbers, in front of a slower map: words[0..n) -> value; a newer entry may push out an older one */
 const words = new Int32Array(1024)
@@ -623,22 +634,45 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     else through('copy', source.texture.createView({ aspect: depth ? 'depth-only' : 'all', dimension: '2d', arrayLayerCount: 1, mipLevelCount: 1 }), depth, to.target, to.format, [sx - dx, st - dt, 0, 0], [dx, dt, w, h])
     to.drawn = true
   }
-  let shown = 0, last = performance.now(), before = last, longest = 0, late = 0, wantPicture = null
+  /** the pictures as video frames too, h lines high, for an online session (stream.mjs): to(frame) takes them, waiting is a shared count of those it
+   *  still has, which it takes down; to null: no more. They are read back from here, since the browser's own ways to capture a canvas starve in a race */
+  let far = null
+  function send(to, h, waiting) {
+    for (const b of far?.free ?? []) b.destroy(); far = null; if (!to) return
+    const w = Math.round(h * 16 / 9 / 2) * 2, row = align(w, 256), size = [w, h * 2]
+    far = { w, h, row, size, to, waiting, free: [0, 1, 2].map(() => device.createBuffer({ size: row * size[1], usage: U.COPY_DST | U.MAP_READ })), texture: device.createTexture({ size, format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }) }
+  }
+  function sendPicture(s) {
+    const f = far; if (!f || !f.free.length || Atomics.load(f.waiting, 0) > 2) return null // the encoder is behind: this one is left out
+    const buffer = f.free.pop(), timestamp = performance.now() * 1000
+    through('video', surfaceView(s, '2d', untyped(s.format)), false, f.texture.createView(), 'r8unorm', [0, 0, f.w, f.h])
+    commands().copyTextureToBuffer({ texture: f.texture }, { buffer, bytesPerRow: f.row }, f.size)
+    return () => buffer.mapAsync(GPUMapMode.READ).then(() => {
+      if (far !== f) return buffer.destroy()
+      const { row, w, h } = f, frame = new VideoFrame(buffer.getMappedRange(), { format: 'I420', codedWidth: w, codedHeight: h, timestamp, colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+        layout: [{ offset: 0, stride: row }, { offset: row * h, stride: row }, { offset: row * h * 1.5, stride: row }] })
+      buffer.unmap(); f.free.push(buffer); Atomics.add(f.waiting, 0, 1); f.to(frame) }).catch((e) => tell(`video ${e.message}`))
+  }
+  /* pictures the card has yet to finish: with more than two the program waits, or what the player presses would show later and later */
+  let unfinished = 0, caughtUp = null
+  const paced = async () => { while (unfinished > 2) await new Promise((r) => { caughtUp = r }); caughtUp = null }
+  let shown = 0, last = performance.now(), before = last, longest = 0, behind = 0, late = 0, wantPicture = null
   function flip(k) {
     const base = u32[k + 2] + u32[k + 3] * 2 ** 32, s = surfaces.get(base)
     endPass()
     if (s && context) through('show', surfaceView(s, '2d', untyped(s.format)), false, context.getCurrentTexture().createView(), screenFormat, [0, 0, canvas.width, canvas.height])
     else if (!s) tell(`flip ${base}`, `the screen shows ${base.toString(16)}, where nothing was drawn`)
-    let picture = null
+    const sent = s && sendPicture(s); let picture = null
     if (s && wantPicture && untyped(s.format).startsWith('rgba8')) {
       const row = align(s.w * 4, 256), buffer = device.createBuffer({ size: row * s.h, usage: U.COPY_DST | U.MAP_READ }); picture = { buffer, row, w: s.w, h: s.h, done: wantPicture }; wantPicture = null
       commands().copyTextureToBuffer({ texture: s.texture }, { buffer, bytesPerRow: row }, [s.w, s.h])
     }
-    flush(); ++frame; ++shown
+    flush(); sent?.(); ++frame; ++shown
+    const now = performance.now(); ++unfinished; queue.onSubmittedWorkDone().then(() => { behind = Math.max(behind, performance.now() - now); --unfinished; caughtUp?.() })
     if (picture) picture.buffer.mapAsync(GPUMapMode.READ).then(() => picture.done(picture.w, picture.h, picture.row, new Uint8Array(picture.buffer.getMappedRange()).slice()))
     if (frame % 128 === 0) evict()
     const t = performance.now(); longest = Math.max(longest, t - before); if (t - before > 34) ++late; before = t
-    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, the longest ${longest.toFixed(0)} ms, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; late = 0; for (const k of ['waited', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
+    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, the longest ${longest.toFixed(0)} ms, the card ${behind.toFixed(0)} ms behind, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; behind = 0; late = 0; for (const k of ['waited', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
   }
 
   /* ---- the queue ---- */
@@ -669,8 +703,9 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
       const k = ring + (read & ringWords - 1), kind = u32[k], size = u32[k + 1]
       try { if (kind === DRAW) for (;;) { try { draw(k); break } catch (e) { if (!(e instanceof Later)) throw e; passTargets = null; look(read + size >>> 0, written); const t = performance.now(); ++urgent; await e.ready; --urgent; count.waited = (count.waited ?? 0) + Math.round(performance.now() - t); views() } } else if (kind === CLEAR) clear(k); else if (kind === COPY) copy(k); else if (kind === FLIP) flip(k) } catch (e) { passTargets = null; tell(e.message, `${e.stack?.slice(0, 500)}`) }
       Atomics.store(u32, S + 1, read + size >>> 0); if (kind === FLIP || (++done & 15) === 0) Atomics.notify(i32, S + 1)
+      if (kind === FLIP && unfinished > 2) { const t = performance.now(); await paced(); idle += performance.now() - t }
       if (kind === FLIP || done % 4000 === 0) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) })
     }
   }
-  return { run, prepare, fresh, stop: () => { running = false }, picture: () => new Promise((r) => { wantPicture = (...x) => r(x) }), count, complaints, device }
+  return { run, prepare, fresh, frames: () => frame, send, stop: () => { running = false }, picture: () => new Promise((r) => { wantPicture = (...x) => r(x) }), count, complaints, device }
 }

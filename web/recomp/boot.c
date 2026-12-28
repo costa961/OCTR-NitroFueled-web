@@ -11,7 +11,7 @@
 #define HEAP UINT64_C(0x04000000)            /* the runtime's own objects, up to STUBS */
 #define FLEX UINT64_C(0x24000000)            /* flexible memory and reserved ranges, up to DIRECT */
 #define DIRECT UINT64_C(0x60000000)          /* direct memory: physical offset p is always at DIRECT+p */
-#define POOL (UINT64_C(5056)<<20)
+#define POOL ((settings[9]?UINT64_C(5568):UINT64_C(5056))<<20)     /* a PS4 Pro has more */
 #define PAGE UINT64_C(16384)
 #define ERR(n) ((uint64_t)(uint32_t)(0x80020000u|(n)))
 HOST(log) void host_log(const char *f,uint64_t a,uint64_t b,uint64_t c,uint64_t d);

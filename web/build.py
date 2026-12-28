@@ -16,6 +16,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('folder', nargs='+')
     ap.add_argument('--out', default=HERE / 'out', type=pathlib.Path)
+    ap.add_argument('--mods', type=pathlib.Path, help="a folder of patches (*.xml, the native port's format) to build in")
     args = ap.parse_args()
     missing = [m for m in ('capstone', 'ziglang') if not importlib.util.find_spec(m)]
     if missing:
@@ -30,7 +31,7 @@ def main():
     out, roots, start = args.out.resolve(), game['roots'], time.time()
     (out / 'boot').mkdir(parents=True, exist_ok=True)
     steps = (('the shaders', 'shaders/translate.py', out / 'shaders', *roots), ('the shaders, for WebGPU', 'shaders/wgsl.py', out / 'shaders'),
-             ('the program', 'recomp/boot.py', '--build-only', '--out', out / 'boot', '--shaders', out / 'shaders', *(x for r in roots for x in ('--root', r))))
+             ('the program', 'recomp/boot.py', '--build-only', '--out', out / 'boot', '--shaders', out / 'shaders', *(('--mods', args.mods.resolve()) if args.mods else ()), *(x for r in roots for x in ('--root', r))))
     for what, script, *rest in steps:
         print(f'[{time.time() - start:4.0f}s] {what}', flush=True)
         if subprocess.run([sys.executable, str(HERE / script), *map(str, rest)]).returncode:

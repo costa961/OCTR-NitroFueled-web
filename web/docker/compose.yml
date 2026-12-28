@@ -1,0 +1,45 @@
+# The game in the browser, in containers. In web/docker/.env (copy .env.example) say where your game is, then:
+#   docker compose -f web/docker/compose.yml up -d --build
+#   docker compose -f web/docker/compose.yml logs -f      the first start makes the web version: some minutes
+# and open http://127.0.0.1:8080/ in Chrome or Edge on this computer.
+#
+# The game's port is published to this computer only, and must stay so: whoever reaches it gets your game's files.
+# Friends come in by the other port, which has the page they join with and nothing of the game.
+name: ctr-web
+services:
+  game:
+    build: { context: ../.., dockerfile: web/docker/Dockerfile }
+    image: ctr-web:local
+    pull_policy: build
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${CTR_PORT:-8080}:8080"
+      - "${CTR_FRIENDS_ON:-127.0.0.1}:${CTR_FRIENDS_PORT:-8081}:8081"
+    environment:
+      CTR_URL: http://127.0.0.1:${CTR_PORT:-8080}/
+      CTR_GUESTS_URL: ${CTR_FRIENDS_URL:-http://127.0.0.1:${CTR_FRIENDS_PORT:-8081}}
+      CTR_ICE_SERVERS: ${CTR_ICE_SERVERS:-}
+    volumes:
+      - ${CTR_GAME:?set CTR_GAME in web/docker/.env to the folder of your game}:/game:ro
+      - ${CTR_MODS:-./mods}:/mods:ro
+      - made:/made
+    read_only: true
+    tmpfs: ["/tmp:exec,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }
+  # HTTPS for the friends' port under a name of yours, whose DNS points here (ports 80 and 443 open), so that their
+  # controllers work whatever the browser:   docker compose -f web/docker/compose.yml --profile https up -d
+  https:
+    profiles: [https]
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${CTR_HOST:-localhost} --to game:8081
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [game]
+    logging: { driver: local }
+volumes:
+  made:
+  caddy:

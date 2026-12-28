@@ -28,7 +28,7 @@ export async function answer(sab, does) {
 }
 const normal = (p) => { const out = []; for (const x of p.split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x) } return '/' + out.join('/') }
 
-if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, files, addons = [] } }) => {
+if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, files, addons = [], without = [] } }) => {
   const say = (log) => postMessage({ log }), NOW = () => Date.now() / 1000
   /* the game: names as the program spells them, found without regard to case */
   const game = new Map(), folders = new Map([['', new Map()]])
@@ -36,7 +36,8 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
     game.set(name.toLowerCase(), { name, size, file })
     const parts = name.split('/'); for (let k = parts.length; k > 0; --k) { const dir = parts.slice(0, k - 1).join('/').toLowerCase(); if (!folders.has(dir)) folders.set(dir, new Map()); folders.get(dir).set(parts[k - 1], k < parts.length) }
   }
-  if (files) for (const [name, file] of files) add(name, file.size, file); else for (const [name, size] of Object.entries(sizes)) add(name, size)
+  const wanted = ([name]) => !without.includes(name.toLowerCase()) // the program does without a video that is not there
+  if (files) for (const [name, file] of [...files].filter(wanted)) add(name, file.size, file); else for (const [name, size] of Object.entries(sizes).filter(wanted)) add(name, size)
   /* the user's */
   const mine = new Map(), dirs = new Set(['/']); let store = null
   const grow = (f, n) => { if (f.data.length < n) { const d = new Uint8Array(Math.max(n, f.data.length * 2, 4096)); d.set(f.data.subarray(0, f.size)); f.data = d } }

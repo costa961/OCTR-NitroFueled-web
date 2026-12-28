@@ -9,7 +9,7 @@ E(_sceKernelSetThreadDtors,set_dtors) E(sceKernelGetProcParam,proc_param) E(sceK
 E(sceKernelGetSanitizerMallocReplaceExternal,nothing) E(sceKernelGetSanitizerNewReplaceExternal,nothing)
 E(sceKernelInternalMemoryGetModuleSegmentInfo,einval) E(sceKernelGetModuleInfoFromAddr,no_module)
 E(sceKernelGetModuleInfoForUnwind,no_module) E(sceSysmoduleGetModuleInfoForUnwind,no_module) E(sceLibcHeapGetTraceInfo,enoent)
-E(sceKernelMlock,nothing) E(sceKernelIsNeoMode,nothing) E(sceKernelGetCpumode,nothing) E(sceKernelGetCurrentCpu,nothing)
+E(sceKernelMlock,nothing) E(sceKernelIsNeoMode,neo_mode) E(sceKernelGetCpumode,nothing) E(sceKernelGetCurrentCpu,nothing)
 E(sceKernelDebugRaiseException,raise) E(sceKernelDebugRaiseExceptionOnReleaseMode,raise) E(sceKernelPrintBacktraceWithModuleInfo,nothing)
 E(signal,signal_) E(_sigprocmask,sigmask) E(getrusage,rusage) E(sceRandomGetRandomNumber,random_)
 E(sceSysmoduleLoadModule,module_load) E(sceSysmoduleLoadModuleInternalWithArg,module_load) E(sceSysmoduleUnloadModule,nothing)
@@ -113,8 +113,8 @@ E(sceGnmDingDong,gnm_dingdong) E(sceGnmDingDongForWorkload,gnm_dingdong) E(sceGn
 /* sound decoder: ajm.c */
 E(sceAjmInitialize,ajm_initialize_) E(sceAjmFinalize,ajm_finalize_) E(sceAjmModuleRegister,ajm_register_) E(sceAjmModuleUnregister,ajm_unregister_) E(sceAjmInstanceCreate,ajm_create_) E(sceAjmInstanceDestroy,ajm_destroy_) E(sceAjmBatchJobControlBufferRa,ajm_control_) E(sceAjmBatchJobRunBufferRa,ajm_run_) E(sceAjmBatchStartBuffer,ajm_start_) E(sceAjmBatchWait,ajm_wait_) E(sceAjmBatchCancel,ajm_cancel_) E(sceAjmBatchErrorDump,ajm_dump_)
 /* dialogs */
-E(sceCommonDialogInitialize,nothing) E(sceMsgDialogGetResult,msg_dialog_result) E(sceImeDialogGetStatus,nothing) E(sceImeDialogInit,ime_open)
-E(sceImeDialogTerm,nothing) E(sceImeDialogAbort,nothing)
+E(sceCommonDialogInitialize,nothing) E(sceMsgDialogGetResult,msg_dialog_result) E(sceImeDialogGetStatus,ime_status) E(sceImeDialogGetResult,ime_result) E(sceImeDialogInit,ime_open)
+E(sceImeDialogTerm,ime_end) E(sceImeDialogAbort,ime_end)
 E(sceMsgDialogInitialize,msg_dialog_init) E(sceMsgDialogOpen,msg_dialog_open) E(sceMsgDialogUpdateStatus,msg_dialog_status) E(sceMsgDialogTerminate,msg_dialog_end)
 E(sceSaveDataDialogInitialize,save_dialog_init) E(sceSaveDataDialogOpen,save_dialog_open) E(sceSaveDataDialogUpdateStatus,save_dialog_status) E(sceSaveDataDialogTerminate,save_dialog_end)
 E(sceNpProfileDialogInitialize,profile_dialog_init) E(sceNpProfileDialogOpenA,profile_dialog_open) E(sceNpProfileDialogUpdateStatus,profile_dialog_status) E(sceNpProfileDialogTerminate,profile_dialog_end)
