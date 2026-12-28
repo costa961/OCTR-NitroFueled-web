@@ -623,7 +623,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     else through('copy', source.texture.createView({ aspect: depth ? 'depth-only' : 'all', dimension: '2d', arrayLayerCount: 1, mipLevelCount: 1 }), depth, to.target, to.format, [sx - dx, st - dt, 0, 0], [dx, dt, w, h])
     to.drawn = true
   }
-  let shown = 0, last = performance.now(), wantPicture = null
+  let shown = 0, last = performance.now(), before = last, longest = 0, late = 0, wantPicture = null
   function flip(k) {
     const base = u32[k + 2] + u32[k + 3] * 2 ** 32, s = surfaces.get(base)
     endPass()
@@ -637,7 +637,8 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     flush(); ++frame; ++shown
     if (picture) picture.buffer.mapAsync(GPUMapMode.READ).then(() => picture.done(picture.w, picture.h, picture.row, new Uint8Array(picture.buffer.getMappedRange()).slice()))
     if (frame % 128 === 0) evict()
-    const t = performance.now(); if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; for (const k of ['waited', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
+    const t = performance.now(); longest = Math.max(longest, t - before); if (t - before > 34) ++late; before = t
+    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, the longest ${longest.toFixed(0)} ms, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; late = 0; for (const k of ['waited', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
   }
 
   /* ---- the queue ---- */

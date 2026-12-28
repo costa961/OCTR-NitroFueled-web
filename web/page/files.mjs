@@ -6,7 +6,8 @@ export const OPERATIONS = ['open', 'close', 'read', 'write', 'path', 'list', 'st
 export function caller(sab) {
   const s = new Int32Array(sab), a = new BigInt64Array(sab)
   return (name, ...args) => {
-    while (Atomics.compareExchange(s, 0, 0, 1) !== 0) { if (Atomics.exchange(s, 0, 2) === 0) break; Atomics.wait(s, 0, 2) }
+    // whoever has slept takes it as 2, "others may wait": taken as 1, the next one would never be woken
+    if (Atomics.compareExchange(s, 0, 0, 1) !== 0) while (Atomics.exchange(s, 0, 2) !== 0) Atomics.wait(s, 0, 2)
     args.forEach((v, k) => { a[2 + k] = BigInt(v) }); s[2] = OPERATIONS.indexOf(name)
     Atomics.store(s, 1, 1); Atomics.notify(s, 1)
     while (Atomics.load(s, 1) !== 2) Atomics.wait(s, 1, 1)
@@ -15,13 +16,14 @@ export function caller(sab) {
     return r
   }
 }
-/** the worker's side of caller(): does(name, arguments) for each request, one after the other, for ever */
+/** the worker's side of caller(): does(name, arguments) for each request, one after the other, for ever; it may answer with a promise */
 export async function answer(sab, does) {
   const s = new Int32Array(sab), a = new BigInt64Array(sab)
   for (;;) {
     const state = Atomics.load(s, 1) // read once: a request that comes between two readings would be slept over
     if (state !== 1) { const w = Atomics.waitAsync(s, 1, state); if (w.async) await w.value; continue }
-    a[7] = BigInt(does(OPERATIONS[s[2]], [a[2], a[3], a[4], a[5]])); Atomics.store(s, 1, 2); Atomics.notify(s, 1)
+    let r = does(OPERATIONS[s[2]], [a[2], a[3], a[4], a[5]]); if (r instanceof Promise) r = await r
+    a[7] = BigInt(r); Atomics.store(s, 1, 2); Atomics.notify(s, 1)
   }
 }
 const normal = (p) => { const out = []; for (const x of p.split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x) } return '/' + out.join('/') }
@@ -54,22 +56,30 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
   const text = (p) => { const b = new Uint8Array(memory.buffer); let e = Number(p); const s = e; while (b[e]) ++e; return new TextDecoder().decode(b.slice(s, e)) }
   const open = new Map(); let next = 3
   const inGame = (g) => (g === '/app0' ? '' : g.startsWith('/app0/') ? g.slice(6).toLowerCase() : null)
-  const reader = files && new FileReaderSync(), blocks = new Map(), BLOCK = 1 << 20
-  function fetchBytes(f, from, to) {
-    if (reader) return new Uint8Array(reader.readAsArrayBuffer(f.file.slice(from, to)))
-    const x = new XMLHttpRequest(); x.open('GET', '/game/' + f.name.split('/').map(encodeURIComponent).join('/'), false); x.responseType = 'arraybuffer'; x.setRequestHeader('Range', `bytes=${from}-${to - 1}`); x.send()
-    if (x.status !== 206) fail('EIO'); return new Uint8Array(x.response)
+  const blocks = new Map(), BLOCK = 1 << 20, KEPT = 64, AHEAD = 4 // the last pieces read, and those on their way
+  async function fetchBytes(f, from, to) {
+    if (f.file) return new Uint8Array(await f.file.slice(from, to).arrayBuffer())
+    const r = await fetch('/game/' + f.name.split('/').map(encodeURIComponent).join('/'), { headers: { Range: `bytes=${from}-${to - 1}` } })
+    if (r.status !== 206) fail('EIO'); return new Uint8Array(await r.arrayBuffer())
   }
-  function readGame(f, at, n, to) { // small reads through a few blocks kept in memory
+  /** piece b of a file: its bytes, or a promise of them */
+  function block(f, b) {
+    const key = `${b} ${f.name}`; let d = blocks.get(key)
+    if (d) { blocks.delete(key); blocks.set(key, d); return d }
+    d = fetchBytes(f, b * BLOCK, Math.min(f.size, (b + 1) * BLOCK)).then((x) => { if (blocks.get(key) === d) blocks.set(key, x); return x })
+    d.catch(() => { if (blocks.get(key) === d) blocks.delete(key) }) // whoever waits for it is told, and the next one tries again
+    blocks.set(key, d); if (blocks.size > KEPT) blocks.delete(blocks.keys().next().value)
+    return d
+  }
+  function readGame(f, at, n, to) { // small reads through the pieces kept in memory; a file read in order is read ahead
     n = Math.max(0, Math.min(n, f.size - at)); if (!n) return 0
-    if (n >= BLOCK / 2) { for (let k = 0; k < n; k += 16 << 20) bytes(to + k, 0) && new Uint8Array(memory.buffer).set(fetchBytes(f, at + k, Math.min(at + n, at + k + (16 << 20))), to + k); return n }
-    for (let done = 0; done < n;) {
-      const b = Math.floor((at + done) / BLOCK), key = `${b} ${f.name}`; let d = blocks.get(key)
-      if (d) blocks.delete(key); else d = fetchBytes(f, b * BLOCK, Math.min(f.size, (b + 1) * BLOCK))
-      blocks.set(key, d); if (blocks.size > 48) blocks.delete(blocks.keys().next().value)
-      const o = at + done - b * BLOCK, part = d.subarray(o, o + n - done); new Uint8Array(memory.buffer).set(part, to + done); done += part.length
-    }
-    return n
+    if (n >= BLOCK / 2) return (async () => { for (let k = 0; k < n; k += 16 << 20) { const d = await fetchBytes(f, at + k, Math.min(at + n, at + k + (16 << 20))); new Uint8Array(memory.buffer).set(d, to + k) } return n })()
+    const first = Math.floor(at / BLOCK), last = Math.floor((at + n - 1) / BLOCK), parts = [] // of so few bytes: one piece or two
+    for (let b = first; b <= last; ++b) parts.push(block(f, b))
+    if (first === f.last || first === f.last + 1) for (let b = last + 1; b <= last + AHEAD && b * BLOCK < f.size; ++b) if (!blocks.has(`${b} ${f.name}`)) block(f, b)
+    f.last = last
+    const put = (all) => { let done = 0; all.forEach((d, k) => { const o = at + done - (first + k) * BLOCK, part = d.subarray(o, o + n - done); new Uint8Array(memory.buffer).set(part, to + done); done += part.length }); return n }
+    return parts.some((d) => d instanceof Promise) ? Promise.all(parts).then(put) : put(parts)
   }
   const DO = {
     open(p, flags) {
@@ -91,9 +101,9 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
     close(fd) { const h = open.get(Number(fd)); if (!h) fail('EBADF'); open.delete(Number(fd)); if (h.file?.dirty) { h.file.dirty = false; keep(h.path) } return 0 },
     read(fd, p, n, o) {
       const h = open.get(Number(fd)); if (!h) fail('EBADF'); if (h.dir) fail('EISDIR')
-      const at = o < 0n ? h.at : Number(o); let r
+      const at = o < 0n ? h.at : Number(o), moved = (r) => { if (o < 0n) h.at += r; return r }; let r
       if (h.game) r = readGame(h.game, at, Number(n), Number(p)); else { r = Math.max(0, Math.min(Number(n), h.file.size - at)); bytes(p, r).set(h.file.data.subarray(at, at + r)) }
-      if (o < 0n) h.at += r; return r
+      return r instanceof Promise ? r.then(moved) : moved(r)
     },
     write(fd, p, n, o) {
       if (fd === 1n || fd === 2n) { say('program: ' + new TextDecoder().decode(bytes(p, n).slice()).trimEnd()); return n }
@@ -138,6 +148,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
   }
   say(`files: ${game.size} of the game, ${mine.size} of the user`); postMessage({ ready: true })
   await answer(sab, (name, args) => {
-    try { return DO[name](...args) } catch (e) { if (!e.errno) say(`files: ${name}: ${e.stack ?? e}`); return -(e.errno ?? 5) }
+    const failed = (e) => { if (!e.errno) say(`files: ${name}: ${e.stack ?? e}`); return -(e.errno ?? 5) }
+    try { const r = DO[name](...args); return r instanceof Promise ? r.catch(failed) : r } catch (e) { return failed(e) }
   })
 }

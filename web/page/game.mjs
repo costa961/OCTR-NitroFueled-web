@@ -29,5 +29,5 @@ export async function start({ canvas, files, addons, log, stopped, silent, test 
   const watch = setInterval(() => { if (over) clearInterval(watch); else if (!document.hidden && ++quiet === 6) silent?.(true) }, 5000)
   /** player 0 to 3 */
   const press = (player, buttons, sticks = [128, 128, 128, 128], triggers = [0, 0], there = true) => { const v = new Uint32Array(memory.buffer, pad + 16 * player, 4); v[3] = there; v[1] = sticks[0] | sticks[1] << 8 | sticks[2] << 16 | sticks[3] << 24; v[2] = triggers[0] | triggers[1] << 8; v[0] = buttons }
-  return { calls: sab, press, report, stop, lose: () => gpu.postMessage({ lose: true }), picture: () => new Promise((r) => { pictures.push(r); gpu.postMessage({ picture: true }) }) }
+  return { memory, calls: sab, press, report, stop, lose: () => gpu.postMessage({ lose: true }), picture: () => new Promise((r) => { pictures.push(r); gpu.postMessage({ picture: true }) }) }
 }

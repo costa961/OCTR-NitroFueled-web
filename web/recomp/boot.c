@@ -397,6 +397,7 @@ F(posix_clock_get){uint64_t r=clock_get(c);return r?fail(c,r&0xffff):0;}
 static int same(const char *a,const char *b){while(*a&&*a==*b)++a,++b;return *a==*b;}
 #include "boot_services.h"
 #include "gfx.h"
+#include "lzma.h"
 #include "boot_gpu.h"
 /* for ajm.c */
 void *host_alloc(uint64_t n){return halloc(n);}

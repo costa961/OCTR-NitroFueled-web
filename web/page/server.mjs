@@ -26,5 +26,5 @@ http.createServer((q, r) => {
   const m = /^bytes=(\d+)-(\d+)$/.exec(q.headers.range ?? ''), a = m ? +m[1] : 0, b = m ? Math.min(+m[2], s.size - 1) : s.size - 1
   r.writeHead(m ? 206 : 200, { ...head, 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Content-Length': Math.max(0, b - a + 1), ...(m && { 'Content-Range': `bytes ${a}-${b}/${s.size}` }) })
   if (q.method === 'HEAD' || b < a) return r.end()
-  fs.createReadStream(file, { start: a, end: b }).pipe(r)
+  fs.createReadStream(file, { start: a, end: b, highWaterMark: 1 << 20 }).pipe(r)
 }).listen(+port, '127.0.0.1', () => console.log('ready'))

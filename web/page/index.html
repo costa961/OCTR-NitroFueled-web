@@ -48,7 +48,7 @@ try {
     let n = 0
     const shoot = async () => { const p = await game.picture(), c = new OffscreenCanvas(p.w, p.h), i = new ImageData(p.w, p.h); for (let y = 0; y < p.h; ++y) i.data.set(p.bytes.subarray(y * p.row, y * p.row + p.w * 4), y * p.w * 4); for (let k = 3; k < i.data.length; k += 4) i.data[k] = 255; c.getContext('2d').putImageData(i, 0, 0); await save(`frame${n++}.png`, await c.convertToBlob()) }
     // for a test driven from outside: go('cross right:900 _:500 cross') presses in turn (milliseconds), shoot() takes a picture
-    window.shoot = () => shoot(); window.calls = () => [...new Int32Array(game.calls)].join(" "); window.lose = () => game.lose(); window.stop = () => game.stop('asked to stop')
+    window.shoot = () => shoot(); window.memory = game.memory; window.pad = pad; window.calls = () => [...new Int32Array(game.calls)].join(" "); window.lose = () => game.lose(); window.stop = () => game.stop('asked to stop')
     window.apart = () => pad.apart(); window.go = async (keys, player = 0) => { for (const k of keys.split(' ')) { const [name, ms] = k.split(':'); if (name !== '_') pad.hold(name.split('+').reduce((b, x) => b | BUTTONS[x], 0), +ms || 120, player); await new Promise((r) => setTimeout(r, (+ms || 120) + 180)) } log(`keys done: ${keys.slice(0, 60)}`) }
     if (q.get('every') !== '0') var every = setInterval(() => shoot().catch((e) => log(`picture: ${e}`)), (+q.get('every') || 5) * 1000)
     setTimeout(async () => { clearInterval(every); game.stop('time is up') }, +q.get('test') * 1000)

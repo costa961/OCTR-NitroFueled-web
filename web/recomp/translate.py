@@ -982,6 +982,9 @@ class Linked(Program):
             else:
                 value = (self.STUBS + 16 * a if kind == 1 else self.DATA + 64 * a) + b
             struct.pack_into('<Q', out, target, value & 2 ** 64 - 1)
+        for at, old, new in PATCHES:
+            if out[at:at + len(old) // 2].hex() == old:
+                out[at:at + len(new) // 2] = bytes.fromhex(new)
         self.image, self.listed = bytes(out), {}
         files = [(0, folder / 'game/eboot.bin')] + [
             (m[0], folder / 'game/sce_module' / f) for m, f in zip(self.modules, self.MODULES, strict=True)]
@@ -1056,17 +1059,22 @@ def _write(path, text):
         path.write_text(text, newline='\n')
 
 
-# the engine's functions that boot.c does itself (gfx.h): kClearRenderTarget and kCopyTexture of the European 1.21
-HOOKS = {0x13c9e40: 'hook_clear', 0x13cb1c0: 'hook_copy'}
-HOOKED = bytes.fromhex('554889e54157415641554154534883')  # how both begin
+# the engine's functions of the European 1.21 that boot.c does itself, and how they begin: kClearRenderTarget and
+# kCopyTexture (gfx.h), LzmaDec_DecodeReal2 (lzma.h)
+HOOKS = {0x13c9e40: ('hook_clear', '554889e54157415641554154534883'), 0x13cb1c0: ('hook_copy', '554889e54157415641554154534883'),
+         0x15835c0: ('hook_lzma', '554157415641554154534883ec304989d048897c24c8')}
+# numbers of the engine that suit the console's processor, not a computer's: where, what is there, what it becomes
+PATCHES = [(0x14e610d, 'b807000000', 'b818000000'),   # Core/@archiveNumWorkItems, blocks of an archive in hand: 7 -> 24
+           (0x14e6538, 'bec0030000', 'bef00f0000')]   # the job threads that decompress them: 4 (6 to 9) -> 8 (4 to 11)
 
 
 def _emit(job):
     path, starts = job
     code, used, info, missing = [], set(), [], collections.Counter()
     for a in starts:
-        if isinstance(_program, Linked) and a in HOOKS and _program.image[a:a + len(HOOKED)] == HOOKED:
-            code.append(f'void {HOOKS[a]}(Ctx*);void F_{a:x}(Ctx*c){{{HOOKS[a]}(c);}}\n')
+        name, begins = HOOKS.get(a, ('', '')) if isinstance(_program, Linked) else ('', '')
+        if name and _program.image.startswith(bytes.fromhex(begins), a):
+            code.append(f'void {name}(Ctx*);void F_{a:x}(Ctx*c){{{name}(c);}}\n')
             info.append((a, 0, 0, False, False, False, [], True))
             continue
         try:

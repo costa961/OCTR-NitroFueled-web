@@ -35,7 +35,8 @@ the first time, while the browser prepares it.
 ## How it is made
 
 - `recomp/`: `translate.py` turns the x86-64 program into C, `boot.c` and its headers are the console's system functions,
-  `gfx.h` records each draw. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
+  `gfx.h` records each draw, `lzma.h` unpacks the archives. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
 - `shaders/`: the console's shaders to HLSL (the port's translator), then to WGSL.
 - `page/`: the page, with one worker per thread of the game, one for its files and one that draws (`gpu.mjs`).
-- `tests/`: `test_feasibility.py`, `test_recomp.py`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under load).
+- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
+  load).
