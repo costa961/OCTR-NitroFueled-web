@@ -24,7 +24,7 @@ bring it, and what is made from it (`web/out`) is for you only. Do not publish i
 The page asks for the same folder and starts. `python web/play.py <folder>` skips the question. The server answers this
 computer only. Saves are kept in the browser, under this address: clearing the site's data deletes them.
 
-A controller works as it is. Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and
+A controller works as it is; more controllers are players 2 to 4 (with one only, K makes the keyboard a player of its own). Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and
 back, Z brake, V triangle, Esc pause; F full screen, H the keys again, L messages.
 
 ## Not there yet
@@ -38,4 +38,4 @@ the first time, while the browser prepares it.
   `gfx.h` records each draw. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
 - `shaders/`: the console's shaders to HLSL (the port's translator), then to WGSL.
 - `page/`: the page, with one worker per thread of the game, one for its files and one that draws (`gpu.mjs`).
-- `tests/`: `test_feasibility.py`, `test_recomp.py`, `find_test.mjs`.
+- `tests/`: `test_feasibility.py`, `test_recomp.py`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under load).

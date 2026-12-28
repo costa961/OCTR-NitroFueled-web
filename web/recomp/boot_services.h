@@ -4,11 +4,17 @@
 #define E32(n) ((uint64_t)(uint32_t)(n))
 F(new_id){(void)c;static uint32_t ids;return __atomic_add_fetch(&ids,1,5);}
 /* users and the system */
+/* the page writes this, for each of four players: buttons as the console's bits, the four stick bytes, the two trigger bytes, and whether
+ * there is such a player: the first always, the others while they have a controller */
+static volatile uint32_t pad_now[4][4]={{0,0x80808080,0,1},{0,0x80808080,0,0},{0,0x80808080,0,0},{0,0x80808080,0,0}};
+static uint32_t there(int user){return user==1||(user>1&&user<=4&&pad_now[user-1][3]);}
 F(user_initial){if(!A0)return E32(0x80960005);D(A0)=1;return 0;}
-F(user_list){if(!A0)return E32(0x80960005);D(A0)=1;for(int i=4;i<16;i+=4)D(A0+i)=~0u;return 0;}
-F(user_name){static const char name[]="Player 1";if((uint32_t)A0!=1||!A1)return E32(0x80960005);if(A2<sizeof name)return E32(0x8096000a);
-    __builtin_memcpy(P(A1),name,sizeof name);return 0;}
-F(user_event){static uint32_t told;if(!A0)return E32(0x80960005);if(__atomic_exchange_n(&told,1,5))return E32(0x80960007);D(A0)=0;D(A0+4)=1;return 0;}
+F(user_list){if(!A0)return E32(0x80960005);int n=0;for(int u=1;u<=4;++u)if(there(u))D(A0+4*n++)=u;while(n<4)D(A0+4*n++)=~0u;return 0;}
+F(user_name){static const char name[]="Player 1";uint32_t u=A0;if(u<1||u>4||!A1)return E32(0x80960005);if(A2<sizeof name)return E32(0x8096000a);
+    __builtin_memcpy(P(A1),name,sizeof name);ST8(A1+7,'0'+u);return 0;}
+/* who came or went since the program last asked */
+F(user_event){static uint32_t told;static Lock l;if(!A0)return E32(0x80960005);uint32_t r=E32(0x80960007);lock(&l);
+    for(int u=1;u<=4;++u)if((told>>u&1)!=there(u)){told^=1u<<u;D(A0)=!(told>>u&1);D(A0+4)=u;r=0;break;}unlock(&l);return r;}
 F(system_param){if(!A1)return E32(0x80a10003);uint32_t v;switch((uint32_t)A0){   /* language: US English; times: UTC */
     case 1:case 2:case 3:case 1000:v=1;break;case 4:case 5:case 7:v=0;break;default:STOP("system parameter %d",A0);}D(A1)=v;return 0;}
 F(system_status){if(!A0)return E32(0x80a10003);__builtin_memset(P(A0),0,12);return 0;}
@@ -88,15 +94,14 @@ F(save_search){uint64_t q=A0,o=A1;if(!q||!o)return E32(0x809f0000);if(D(q+24)&&D
         if(Q(o+24)){char f[96];join_(f,(uint64_t)(e+1),".sce_sys/param.bin");save_param(f,Q(o+24)+1328*set,0);}
         if(Q(o+32)){uint64_t z=Q(o+32)+48*set;__builtin_memset(P(z),0,48);Q(z)=32768;Q(z+8)=16384;}++set;}
     unlock(&save_lock);D(o)=hits;D(o+20)=set;return 0;}
-/* one standard controller, nothing pressed (the browser's own input comes later) */
-/* the page writes this: buttons as the console's bits, then the four stick bytes and the two trigger bytes */
-static volatile uint32_t pad_now[3]={0,0x80808080,0};
+/* a standard controller for each player; the handle is the player's number */
 EXPORT(pad) uint64_t pad(void){return (uint64_t)pad_now;}
-F(pad_open){return (uint32_t)A0==1&&!(uint32_t)A2?1:E32(0x80920001);}
-F(pad_state){if((uint32_t)A0!=1)return E32(0x80920003);uint64_t o=A1;if(!o)return E32(0x80920001);__builtin_memset(P(o),0,120);D(o)=pad_now[0];D(o+4)=pad_now[1];ST16(o+8,pad_now[2]);
-    *(float*)P(o+24)=1;*(float*)P(o+32)=-1;ST8(o+76,1);Q(o+80)=now()/1000;ST8(o+104,1);return 0;}
-F(pad_info){if((uint32_t)A0!=1)return E32(0x80920003);uint64_t o=A1;if(!o)return E32(0x80920001);__builtin_memset(P(o),0,28);*(float*)P(o)=44.86f;
-    ST16(o+4,1920);ST16(o+6,943);ST8(o+8,2);ST8(o+9,2);ST8(o+11,1);ST8(o+12,1);return 0;}
+F(pad_open){uint32_t u=A0;return u>=1&&u<=4&&!(uint32_t)A2?u:E32(0x80920001);}
+F(pad_state){uint32_t u=A0;if(u<1||u>4)return E32(0x80920003);uint64_t o=A1;if(!o)return E32(0x80920001);volatile uint32_t *w=pad_now[u-1];uint32_t is=there(u);
+    __builtin_memset(P(o),0,120);D(o)=is?w[0]:0;D(o+4)=is?w[1]:0x80808080;ST16(o+8,is?w[2]:0);
+    *(float*)P(o+24)=1;*(float*)P(o+32)=-1;ST8(o+76,is);Q(o+80)=now()/1000;ST8(o+104,is);return 0;}
+F(pad_info){uint32_t u=A0;if(u<1||u>4)return E32(0x80920003);uint64_t o=A1;if(!o)return E32(0x80920001);__builtin_memset(P(o),0,28);*(float*)P(o)=44.86f;
+    ST16(o+4,1920);ST16(o+6,943);ST8(o+8,2);ST8(o+9,2);ST8(o+11,1);ST8(o+12,there(u));return 0;}
 /* sound: the ports keep the console's pace; web/page/sound.mjs plays what they leave in `heard`, folded to stereo as the
  * native port does (src/runtime_audio.c) */
 #define HEARD 16384

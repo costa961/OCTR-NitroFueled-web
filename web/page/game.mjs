@@ -1,8 +1,8 @@
 // Starts the program in this page: its files, the renderer, then its first thread.
 import { sound } from './sound.mjs'
 const IMAGE = 0x20000000
-/** canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy; addons: labels of the user's; log(text); stopped(text) */
-export async function start({ canvas, files, addons, log, stopped, test }) {
+/** silent(is it): the renderer has said nothing for half a minute, or speaks again; canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy; addons: labels of the user's; log(text); stopped(text) */
+export async function start({ canvas, files, addons, log, stopped, silent, test }) {
   if (!crossOriginIsolated) throw new Error('this page must be served with the isolation headers (web/page/server.mjs does)')
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r }
   const origin = performance.timeOrigin + performance.now(), sab = new SharedArrayBuffer(64)
@@ -25,6 +25,9 @@ export async function start({ canvas, files, addons, log, stopped, test }) {
   const gpu = await worker('screen.mjs', 'screen', { memory, module, pack, canvas: screen, test, known: await fetch('/out/shaders/pipelines.json').then((r) => (r.ok ? r.json() : [])) }, [screen])
   sound({ memory, table: audio, log, recorded: (r) => fetch('/save?name=sound.f32', { method: 'POST', body: r }) }).then(({ node }) => { if (test) setTimeout(() => node.port.postMessage(8), 17000) }).catch((e) => log(`sound: ${e}`))
   thread(0n)
-  const press = (buttons, sticks = [128, 128, 128, 128], triggers = [0, 0]) => { const v = new Uint32Array(memory.buffer, pad, 3); v[1] = sticks[0] | sticks[1] << 8 | sticks[2] << 16 | sticks[3] << 24; v[2] = triggers[0] | triggers[1] << 8; v[0] = buttons }
-  return { press, report, stop, picture: () => new Promise((r) => { pictures.push(r); gpu.postMessage({ picture: true }) }) }
+  let quiet = 0; gpu.addEventListener('message', () => { if (quiet > 5) silent?.(false); quiet = 0 }) // it speaks every five seconds; ticks, not the clock, so that a sleep does not count
+  const watch = setInterval(() => { if (over) clearInterval(watch); else if (!document.hidden && ++quiet === 6) silent?.(true) }, 5000)
+  /** player 0 to 3 */
+  const press = (player, buttons, sticks = [128, 128, 128, 128], triggers = [0, 0], there = true) => { const v = new Uint32Array(memory.buffer, pad + 16 * player, 4); v[3] = there; v[1] = sticks[0] | sticks[1] << 8 | sticks[2] << 16 | sticks[3] << 24; v[2] = triggers[0] | triggers[1] << 8; v[0] = buttons }
+  return { calls: sab, press, report, stop, lose: () => gpu.postMessage({ lose: true }), picture: () => new Promise((r) => { pictures.push(r); gpu.postMessage({ picture: true }) }) }
 }

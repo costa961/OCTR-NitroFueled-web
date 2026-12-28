@@ -15,6 +15,15 @@ export function caller(sab) {
     return r
   }
 }
+/** the worker's side of caller(): does(name, arguments) for each request, one after the other, for ever */
+export async function answer(sab, does) {
+  const s = new Int32Array(sab), a = new BigInt64Array(sab)
+  for (;;) {
+    const state = Atomics.load(s, 1) // read once: a request that comes between two readings would be slept over
+    if (state !== 1) { const w = Atomics.waitAsync(s, 1, state); if (w.async) await w.value; continue }
+    a[7] = BigInt(does(OPERATIONS[s[2]], [a[2], a[3], a[4], a[5]])); Atomics.store(s, 1, 2); Atomics.notify(s, 1)
+  }
+}
 const normal = (p) => { const out = []; for (const x of p.split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x) } return '/' + out.join('/') }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, files, addons = [] } }) => {
@@ -127,12 +136,8 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
       new Float64Array(memory.buffer, Number(o), 3).set([dir ? 1 : 0, size, time]); return 0
     },
   }
-  const s = new Int32Array(sab), a = new BigInt64Array(sab)
   say(`files: ${game.size} of the game, ${mine.size} of the user`); postMessage({ ready: true })
-  for (;;) {
-    if (Atomics.load(s, 1) !== 1) { const w = Atomics.waitAsync(s, 1, Atomics.load(s, 1) === 1 ? -1 : Atomics.load(s, 1)); if (w.async) await w.value; continue }
-    let r
-    try { r = DO[OPERATIONS[s[2]]](a[2], a[3], a[4], a[5]) } catch (e) { if (!e.errno) say(`files: ${OPERATIONS[s[2]]}: ${e.stack ?? e}`); r = -(e.errno ?? 5) }
-    a[7] = BigInt(r); Atomics.store(s, 1, 2); Atomics.notify(s, 1)
-  }
+  await answer(sab, (name, args) => {
+    try { return DO[name](...args) } catch (e) { if (!e.errno) say(`files: ${name}: ${e.stack ?? e}`); return -(e.errno ?? 5) }
+  })
 }

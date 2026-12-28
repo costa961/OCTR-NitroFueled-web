@@ -87,7 +87,7 @@ function memo(bits) {
 
 /** memory: the program's; at: where gfx.h's queue is; tools: the module's detile_micro, macro_size, detile_macro and sample,
  *  and scratch(bytes), memory of the renderer's own */
-export async function renderer({ memory, at, pack, canvas, tools, log = console.log }) {
+export async function renderer({ memory, at, pack, canvas, tools, log = console.log, lost }) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (!adapter) throw new Error('this browser has no WebGPU here')
   const wanted = ['texture-compression-bc', 'texture-compression-unaligned', 'depth32float-stencil8', 'float32-filterable', 'float32-blendable', 'rg11b10ufloat-renderable', 'texture-formats-tier1', 'dual-source-blending']
@@ -97,7 +97,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
   const device = await adapter.requestDevice({ requiredFeatures: wanted.filter((f) => adapter.features.has(f)), requiredLimits: limits })
   const complaints = new Map(), count = {}
   const tell = (key, text, most = 1) => { const n = (complaints.get(key) ?? 0) + 1; complaints.set(key, n); if (n <= most) log(`graphics: ${text ?? key}`) }
-  device.lost.then((i) => log(`graphics: the device was lost: ${i.message}`))
+  device.lost.then((i) => { log(`graphics: the device was lost: ${i.message}`); lost?.() })
   device.addEventListener('uncapturederror', (e) => tell(e.error.message.slice(0, 80), e.error.message.slice(0, 700)))
   const programs = readPack(pack); programs.forEach((e, i) => { e.index = i })
   const queue = device.queue, context = canvas?.getContext('webgpu'), screenFormat = 'bgra8unorm'
@@ -345,11 +345,18 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
   }
   const BROKEN = {}
   const making = (key, d) => device.createRenderPipelineAsync(describe(d)).then((p) => { pipelines.set(key, p) }, (e) => { pipelines.set(key, BROKEN); tell(key, `pipeline refused: ${d.vs} / ${d.ps}: ${e.message.slice(0, 500)}`) })
-  /** makes ahead what an earlier run needed */
-  function prepare(list) {
-    const start = performance.now(), all = []
-    for (const d of list) { const key = JSON.stringify(d); if (pipelines.has(key) || !byName.has(d.vs) || (d.ps && !byName.has(d.ps))) continue; const p = making(key, d); pipelines.set(key, p); all.push(p) }
-    Promise.all(all).then(() => log(`graphics: ${all.length} pipelines made ahead in ${((performance.now() - start) / 1000).toFixed(1)} s`))
+  /** pipelines earlier runs needed, a few at a time and none while a draw waits: what the program needs now comes first */
+  let urgent = 0
+  function prepare(list, most = 4) {
+    const start = performance.now(), rest = list[Symbol.iterator](); let made = 0
+    const one = async () => {
+      for (const d of rest) {
+        while (urgent) await new Promise((r) => setTimeout(r, 20))
+        const key = JSON.stringify(d); if (pipelines.has(key) || !byName.has(d.vs) || (d.ps && !byName.has(d.ps))) continue
+        const p = making(key, d); pipelines.set(key, p); ++made; await p
+      }
+    }
+    Promise.all(Array.from({ length: most }, one)).then(() => log(`graphics: ${made} pipelines made ahead in ${((performance.now() - start) / 1000).toFixed(1)} s`))
   }
 
   /* ---- vertices and indices that stay the same are kept on the GPU ---- */
@@ -659,7 +666,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
       let read = Atomics.load(u32, S + 1) >>> 0; const written = Atomics.load(u32, S) >>> 0
       if (read === written) { Atomics.notify(i32, S + 1); const t = performance.now(), w = Atomics.waitAsync(i32, S, written | 0, 100); if (w.async) await w.value; idle += performance.now() - t; continue }
       const k = ring + (read & ringWords - 1), kind = u32[k], size = u32[k + 1]
-      try { if (kind === DRAW) for (;;) { try { draw(k); break } catch (e) { if (!(e instanceof Later)) throw e; passTargets = null; look(read + size >>> 0, written); const t = performance.now(); await e.ready; count.waited = (count.waited ?? 0) + Math.round(performance.now() - t); views() } } else if (kind === CLEAR) clear(k); else if (kind === COPY) copy(k); else if (kind === FLIP) flip(k) } catch (e) { passTargets = null; tell(e.message, `${e.stack?.slice(0, 500)}`) }
+      try { if (kind === DRAW) for (;;) { try { draw(k); break } catch (e) { if (!(e instanceof Later)) throw e; passTargets = null; look(read + size >>> 0, written); const t = performance.now(); ++urgent; await e.ready; --urgent; count.waited = (count.waited ?? 0) + Math.round(performance.now() - t); views() } } else if (kind === CLEAR) clear(k); else if (kind === COPY) copy(k); else if (kind === FLIP) flip(k) } catch (e) { passTargets = null; tell(e.message, `${e.stack?.slice(0, 500)}`) }
       Atomics.store(u32, S + 1, read + size >>> 0); if (kind === FLIP || (++done & 15) === 0) Atomics.notify(i32, S + 1)
       if (kind === FLIP || done % 4000 === 0) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) })
     }

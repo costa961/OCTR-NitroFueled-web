@@ -12,7 +12,7 @@ canvas{display:block;width:100vw;height:100vh;object-fit:contain}
 <div id="choose" hidden><h1>Your own game</h1>
 Choose the folder that holds your decrypted dump of Crash Team Racing Nitro-Fueled: the base game, its update 1.21 and, if you have them, your add-ons. They can be in folders inside it. Your files are only read, by this page, on this computer.
 <div><button id="play" hidden>Play</button><button id="pick">Choose the folder</button><input id="folder" type="file" webkitdirectory hidden></div><div id="found"></div></div>
-<div id="help" hidden><b id="wait">Getting ready: this takes about a quarter of a minute.<br></b>Controller: any the browser knows. Keyboard: <kbd>X</kbd> accelerate / confirm &nbsp;<kbd>←</kbd> <kbd>→</kbd> steer &nbsp;<kbd>Q</kbd> <kbd>E</kbd> jump and drift &nbsp;<kbd>C</kbd> use item / back &nbsp;<kbd>Z</kbd> brake &nbsp;<kbd>V</kbd> triangle &nbsp;<kbd>Esc</kbd> pause<br><kbd>F</kbd> full screen &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
+<div id="help" hidden><b id="wait">Getting ready: this takes a few seconds.<br></b>Controller: any the browser knows. Keyboard: <kbd>X</kbd> accelerate / confirm &nbsp;<kbd>←</kbd> <kbd>→</kbd> steer &nbsp;<kbd>Q</kbd> <kbd>E</kbd> jump and drift &nbsp;<kbd>C</kbd> use item / back &nbsp;<kbd>Z</kbd> brake &nbsp;<kbd>V</kbd> triangle &nbsp;<kbd>Esc</kbd> pause<br>Players 2 to 4: connect more controllers, or <kbd>K</kbd> to make the keyboard a player of its own &nbsp;<br><kbd>F</kbd> full screen &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
 <div id="log">Starting…</div>
 <script type="module">
 // ?test=seconds : pictures of what the game shows go to out/page, and the page says DONE at the end
@@ -20,7 +20,7 @@ import { start } from './game.mjs'
 import { input, BUTTONS } from './input.mjs'
 import { choose } from './choose.mjs'
 const q = new URLSearchParams(location.search), box = document.getElementById('log'), lines = [], t0 = performance.now()
-const log = (t) => { if (t.includes('made ahead')) document.getElementById('wait').hidden = true; console.log(`[${((performance.now() - t0) / 1000).toFixed(1)}] ${t}`); lines.push(t); if (lines.length > 14) lines.shift(); box.textContent = lines.join('\n') }
+const log = (t) => { if (t.startsWith('frame ')) document.getElementById('wait').hidden = true; console.log(`[${((performance.now() - t0) / 1000).toFixed(1)}] ${t}`); lines.push(t); if (lines.length > 14) lines.shift(); box.textContent = lines.join('\n') }
 const save = (name, body) => fetch(`/save?name=${name}`, { method: 'POST', body })
 try {
   // the local server's copy of the game, when it was given one; or a folder chosen here
@@ -28,13 +28,18 @@ try {
   box.hidden = !served
   const { files, addons } = served ? { addons: (await json('/addons')) ?? [] } : await choose(await json('/out/boot/made_from.json'))
   const help = document.getElementById('help'); help.hidden = false
-  const game = await start({ files, addons, canvas: document.getElementById('screen'), log, test: q.has('test'), stopped: () => { box.hidden = false; if (q.has('test')) console.log('DONE') } })
-  const pad = input(game.press)
+  const silent = (is) => { box.hidden = !is; log(is ? 'The game has not answered for half a minute. If it stays like this, reload the page: what the game had saved is kept.' : 'The game answers again.') }
+  const game = await start({ files, addons, canvas: document.getElementById('screen'), log, test: q.has('test'), silent, stopped: () => { box.hidden = false; if (q.has('test')) console.log('DONE') } })
+  const pad = input(game.press, log)
+  // a controller does not always count as somebody being there: the screen stays on while this page is in view
+  const awake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(() => log('page: the screen stays on')).catch((e) => log(`page: the screen may go off: ${e.message}`)) }
+  awake(); document.addEventListener('visibilitychange', awake)
   box.hidden = true; const hide = setTimeout(() => { help.hidden = true }, 20000)
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
     if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(["Escape"])).catch(() => {})
     if (e.code === 'KeyH') { clearTimeout(hide); help.hidden = !help.hidden }
+    if (e.code === 'KeyK') pad.apart()
     if (e.code === 'KeyL') box.hidden = !box.hidden
   })
   // &press=8:cross,12:down : a button held for a fifth of a second at that time
@@ -43,8 +48,8 @@ try {
     let n = 0
     const shoot = async () => { const p = await game.picture(), c = new OffscreenCanvas(p.w, p.h), i = new ImageData(p.w, p.h); for (let y = 0; y < p.h; ++y) i.data.set(p.bytes.subarray(y * p.row, y * p.row + p.w * 4), y * p.w * 4); for (let k = 3; k < i.data.length; k += 4) i.data[k] = 255; c.getContext('2d').putImageData(i, 0, 0); await save(`frame${n++}.png`, await c.convertToBlob()) }
     // for a test driven from outside: go('cross right:900 _:500 cross') presses in turn (milliseconds), shoot() takes a picture
-    window.shoot = () => shoot(); window.stop = () => game.stop('asked to stop')
-    window.go = async (keys) => { for (const k of keys.split(' ')) { const [name, ms] = k.split(':'); if (name !== '_') pad.hold(name.split('+').reduce((b, x) => b | BUTTONS[x], 0), +ms || 120); await new Promise((r) => setTimeout(r, (+ms || 120) + 180)) } log(`keys done: ${keys.slice(0, 60)}`) }
+    window.shoot = () => shoot(); window.calls = () => [...new Int32Array(game.calls)].join(" "); window.lose = () => game.lose(); window.stop = () => game.stop('asked to stop')
+    window.apart = () => pad.apart(); window.go = async (keys, player = 0) => { for (const k of keys.split(' ')) { const [name, ms] = k.split(':'); if (name !== '_') pad.hold(name.split('+').reduce((b, x) => b | BUTTONS[x], 0), +ms || 120, player); await new Promise((r) => setTimeout(r, (+ms || 120) + 180)) } log(`keys done: ${keys.slice(0, 60)}`) }
     if (q.get('every') !== '0') var every = setInterval(() => shoot().catch((e) => log(`picture: ${e}`)), (+q.get('every') || 5) * 1000)
     setTimeout(async () => { clearInterval(every); game.stop('time is up') }, +q.get('test') * 1000)
   }
