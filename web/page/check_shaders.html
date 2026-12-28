@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>Shader check</title>
+<script type="module">
+// every program of the pack, compiled by the browser as it would be for a plain draw
+import { readPack, program, expanded } from './shaders.mjs'
+const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
+if (!adapter) console.log('DONE no WebGPU here'); else {
+  console.log(`adapter: ${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`)
+  console.log(`features: ${[...adapter.features].join(' ')}`)
+  const l = adapter.limits; console.log('limits:', ...['maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxStorageBufferBindingSize', 'maxBufferSize', 'maxVertexAttributes', 'maxVertexBuffers', 'maxColorAttachmentBytesPerSample', 'maxInterStageShaderVariables'].map((k) => `${k}=${l[k]}`))
+  const device = await adapter.requestDevice()
+  const list = readPack(await (await fetch('/out/shaders/shaders.pack')).arrayBuffer()), bad = new Map(); let good = 0
+  const start = performance.now(), whole = list.filter((e) => e.kind === 'vs' || e.kind === 'ps')
+  // the geometry pairs, each vertex half with each geometry half
+  for (const es of list.filter((e) => e.kind === 'es')) for (const gs of list.filter((e) => e.kind === 'gs')) for (const format of ['float32x4', 'float16x2', 'unorm8x4', 'uint8x4', 'snorm16x4', 'unorm10-10-10-2']) {
+    const code = expanded(es, gs, { inputs: es.inputs.map((_, k) => ({ stream: k % 3 - 1, format, offset: 4 * k })), streams: 2, indexed: true })
+    const error = (await device.createShaderModule({ code }).getCompilationInfo()).messages.find((m) => m.type === 'error')
+    if (error) console.log(`${es.name} ${gs.name} ${format}: ${error.message}\n   ${code.split('\n')[error.lineNum - 1]?.slice(0, 300)}`)
+  }
+  for (let k = 0; k < whole.length; k += 64) await Promise.all(whole.slice(k, k + 64).map(async (e) => {
+    const code = program(e), info = await device.createShaderModule({ code }).getCompilationInfo(), error = info.messages.find((m) => m.type === 'error')
+    if (!error) { ++good; return }
+    const key = error.message.slice(0, 140).replace(/\d+/g, 'N'); if (!bad.has(key)) bad.set(key, { n: 0, name: e.name, line: code.split('\n')[error.lineNum - 1]?.slice(0, 200) }); bad.get(key).n++
+  }))
+  for (const [m, b] of [...bad].sort((a, b) => b[1].n - a[1].n).slice(0, 12)) console.log(`${b.n} x ${m}\n   ${b.name}: ${b.line}`)
+  console.log(`DONE ${good} of ${whole.length} programs accepted, ${((performance.now() - start) / 1000).toFixed(1)} s`)
+}
+</script>

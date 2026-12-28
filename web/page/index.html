@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Your own game, in the browser</title>
+<style>
+html,body{height:100%;margin:0;overflow:hidden;background:#000;color:#ddd;font:14px system-ui}
+canvas{display:block;width:100vw;height:100vh;object-fit:contain}
+#help,#log{position:fixed;left:16px;background:#000b;border-radius:8px;padding:12px 16px}
+#help{bottom:16px;line-height:1.7}#log{top:16px;max-width:calc(100vw - 64px);white-space:pre-wrap;font:12px monospace}
+[hidden]{display:none}kbd{background:#333;border-radius:4px;padding:1px 6px;font:12px system-ui}
+</style>
+<canvas id="screen" width="1920" height="1080"></canvas>
+<div id="help"><b id="wait">Getting ready: this takes about a quarter of a minute.<br></b>Controller: any the browser knows. Keyboard: <kbd>X</kbd> accelerate / confirm &nbsp;<kbd>←</kbd> <kbd>→</kbd> steer &nbsp;<kbd>Q</kbd> <kbd>E</kbd> jump and drift &nbsp;<kbd>C</kbd> use item / back &nbsp;<kbd>Z</kbd> brake &nbsp;<kbd>V</kbd> triangle &nbsp;<kbd>Esc</kbd> pause<br><kbd>F</kbd> full screen &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
+<div id="log">Starting…</div>
+<script type="module">
+// ?test=seconds : pictures of what the game shows go to out/page, and the page says DONE at the end
+import { start } from './game.mjs'
+import { input, BUTTONS } from './input.mjs'
+const q = new URLSearchParams(location.search), box = document.getElementById('log'), lines = [], t0 = performance.now()
+const log = (t) => { if (t.includes('made ahead')) document.getElementById('wait').hidden = true; console.log(`[${((performance.now() - t0) / 1000).toFixed(1)}] ${t}`); lines.push(t); if (lines.length > 14) lines.shift(); box.textContent = lines.join('\n') }
+const save = (name, body) => fetch(`/save?name=${name}`, { method: 'POST', body })
+try {
+  const game = await start({ canvas: document.getElementById('screen'), log, test: q.has('test'), stopped: () => { box.hidden = false; if (q.has('test')) console.log('DONE') } })
+  const pad = input(game.press), help = document.getElementById('help')
+  box.hidden = true; const hide = setTimeout(() => { help.hidden = true }, 20000)
+  addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+    if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(["Escape"])).catch(() => {})
+    if (e.code === 'KeyH') { clearTimeout(hide); help.hidden = !help.hidden }
+    if (e.code === 'KeyL') box.hidden = !box.hidden
+  })
+  // &press=8:cross,12:down : a button held for a fifth of a second at that time
+  for (const p of (q.get('press') ?? '').split(',').filter(Boolean)) { const [at, name] = p.split(':'); setTimeout(() => { log(`pressed ${name}`); pad.hold(BUTTONS[name], 200) }, at * 1000) }
+  if (q.has('test')) {
+    let n = 0
+    const shoot = async () => { const p = await game.picture(), c = new OffscreenCanvas(p.w, p.h), i = new ImageData(p.w, p.h); for (let y = 0; y < p.h; ++y) i.data.set(p.bytes.subarray(y * p.row, y * p.row + p.w * 4), y * p.w * 4); for (let k = 3; k < i.data.length; k += 4) i.data[k] = 255; c.getContext('2d').putImageData(i, 0, 0); await save(`frame${n++}.png`, await c.convertToBlob()) }
+    // for a test driven from outside: go('cross right:900 _:500 cross') presses in turn (milliseconds), shoot() takes a picture
+    window.shoot = () => shoot(); window.stop = () => game.stop('asked to stop')
+    window.go = async (keys) => { for (const k of keys.split(' ')) { const [name, ms] = k.split(':'); if (name !== '_') pad.hold(name.split('+').reduce((b, x) => b | BUTTONS[x], 0), +ms || 120); await new Promise((r) => setTimeout(r, (+ms || 120) + 180)) } log(`keys done: ${keys.slice(0, 60)}`) }
+    if (q.get('every') !== '0') var every = setInterval(() => shoot().catch((e) => log(`picture: ${e}`)), (+q.get('every') || 5) * 1000)
+    setTimeout(async () => { clearInterval(every); game.stop('time is up') }, +q.get('test') * 1000)
+  }
+} catch (e) { box.hidden = false; log(`${e.stack ?? e}`); if (q.has('test')) console.log('DONE') }
+</script>

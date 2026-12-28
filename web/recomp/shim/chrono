@@ -1,0 +1,8 @@
+// The clock pm4_cmds.h names in functions the packet builders never call: the target has no C++ clock.
+#pragma once
+extern "C" [[noreturn]] void no_clock();
+namespace std::chrono {
+struct nanoseconds { long long count() const { no_clock(); } };
+struct high_resolution_clock { static high_resolution_clock now() { no_clock(); } nanoseconds time_since_epoch() const { no_clock(); } };
+template <class T> T duration_cast(nanoseconds) { no_clock(); }
+}
