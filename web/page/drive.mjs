@@ -1,5 +1,6 @@
 // node drive.mjs browser.exe url seconds [picture.png every]    opens url in a browser of its own and prints its console;
 // FOLDER=path: chosen in the page's #folder, then #play is pressed;
+// LOGIN=url: opened first, with its name and password (https://name:password@host/);
 // COMMANDS=file: lines added to it are run in the page as they come
 // ends when the page logs a line that starts with "DONE", or when the time is up
 import { spawn } from 'node:child_process'
@@ -9,7 +10,7 @@ import path from 'node:path'
 const [browser, url, seconds, picture, every] = process.argv.slice(2)
 const kept = process.env.PROFILE, profile = kept || fs.mkdtempSync(path.join(os.tmpdir(), 'ctr-web-')), port = 9400 + (process.pid % 500)
 const child = spawn(browser, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-  '--enable-unsafe-webgpu', '--mute-audio', '--window-size=1280,720', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' })
+  '--enable-unsafe-webgpu', '--mute-audio', ...(process.env.CHROME_ARGS ?? '').split(' ').filter(Boolean), '--window-size=1280,720', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' })
 const end = async (code) => { if (kept) await Promise.race([close?.(), new Promise((r) => setTimeout(r, 3000))]); child.kill(); setTimeout(() => { if (!kept) try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }) } catch { /* the browser still holds it */ } process.exit(code) }, 700) }
 let target, close
 for (let k = 0; k < 100 && !target; ++k) { await new Promise((r) => setTimeout(r, 100)); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page') } catch { /* not up yet */ } }
@@ -26,7 +27,7 @@ if (!target) { console.log('the browser did not start'); end(2) } else {
   }
   await new Promise((r) => { ws.onopen = r })
   close = () => send('Browser.close')
-  await send('Runtime.enable'); await send('Inspector.enable'); await send('Page.enable'); await send('Page.navigate', { url })
+  await send('Runtime.enable'); await send('Inspector.enable'); await send('Page.enable'); if (process.env.LOGIN) { await send('Page.navigate', { url: process.env.LOGIN }); await new Promise((r) => setTimeout(r, 2500)) } await send('Page.navigate', { url })
   if (process.env.FOLDER) {
     const node = async (selector) => { for (;;) { const { root } = await send('DOM.getDocument'), r = root && await send('DOM.querySelector', { nodeId: root.nodeId, selector }); if (r?.nodeId) return r.nodeId; await new Promise((r) => setTimeout(r, 200)) } }
     await node('#pick:not([hidden])'); await send('DOM.setFileInputFiles', { files: [process.env.FOLDER], nodeId: await node('#folder') })

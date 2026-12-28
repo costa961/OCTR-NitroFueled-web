@@ -6,7 +6,7 @@ Without a folder, the page asks for it. web/build.py must have run once.
 --online opens a second door, for the friends you invite from the page: it has the page they join with and nothing of
 the game. They need to reach it (the same network, or port 8081 forwarded, or web/docker for HTTPS).
 """
-import argparse, functools, http.server, json, os, pathlib, posixpath, re, shutil, socket, sys, threading, urllib.parse, webbrowser
+import argparse, functools, hashlib, http.server, json, os, pathlib, posixpath, re, shutil, socket, sys, threading, urllib.parse, webbrowser
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'tools'))
@@ -20,6 +20,12 @@ TYPES['.css'] = 'text/css'
 def inside(root, name):
     file = (root / posixpath.normpath('/' + name).lstrip('/')).resolve()
     return file if file.is_relative_to(root) and file.is_file() else None
+
+
+@functools.lru_cache
+def edition():
+    """A name for the page as it is now: another one after an update."""
+    return hashlib.sha256(b''.join(f.read_bytes() for f in sorted((HERE / 'page').iterdir()) if f.is_file())).hexdigest()[:16]
 
 
 @functools.lru_cache(maxsize=128)
@@ -57,14 +63,17 @@ class Door(http.server.BaseHTTPRequestHandler):
         self.head(code, len(body), TYPES['.json'])
         self.wfile.write(body)
 
-    def send_file(self, file):
+    def send_file(self, file, **more):
         if not file:
             return self.head(404, 0)
-        size, kind = file.stat().st_size, TYPES.get(file.suffix, 'application/octet-stream')
+        info = file.stat()
+        size, kind = info.st_size, TYPES.get(file.suffix, 'application/octet-stream')
+        if self.command == 'HEAD':  # is the browser's copy still good? (page/kept.mjs)
+            return self.head(200, size, kind, **{'X-Size': size, 'X-Version': f'{info.st_mtime_ns}-{size}'})
         part = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range', ''))
         with open(file, 'rb') as f:
             if not part:
-                self.head(200, size, kind)
+                self.head(200, size, kind, **more)
                 return shutil.copyfileobj(f, self.wfile, 1 << 20)
             first, last = int(part[1]), min(int(part[2]), size - 1)
             if first > last:
@@ -105,6 +114,8 @@ class Door(http.server.BaseHTTPRequestHandler):
             return self.json(mail) if mail is not None else self.json([], 410)
         self.page(url)
 
+    do_HEAD = do_GET
+
     def page(self, url):
         self.send_file(HERE / 'page' / GUEST_FILES[url] if url in GUEST_FILES else None)
 
@@ -135,14 +146,17 @@ class Door(http.server.BaseHTTPRequestHandler):
 class Handler(Door):
     """The owner's door: the game."""
     owner = True
-    roots, addons, out, guests, tests = [], [], HERE / 'out', None, False
+    roots, addons, out, guests, tests, site = [], [], HERE / 'out', None, False, ''
 
     def allowed(self):
-        # only this PC's own page may ask: another site cannot name this host
-        return bool(re.match(r'(127\.0\.0\.1|localhost)(:|$)', self.headers.get('Host', '')))
+        # only this PC's own page may ask: another site cannot name this host. On a server (web/deploy), only its own name
+        host = self.headers.get('Host', '')
+        return bool(re.match(r'(127\.0\.0\.1|localhost)(:|$)', host)) or bool(self.site) and host.lower() == self.site
 
     def page(self, url):
-        if url == '/list':
+        if url in ('/list', '/times'):  # /times: when each was changed, for a page that keeps what it reads; not here on this PC
+            if url == '/times' and not self.site:
+                return self.json(None)
             files, names = {}, set()
             for root in self.roots:
                 for folder, _, found in os.walk(root):
@@ -151,7 +165,8 @@ class Handler(Door):
                         path = file.relative_to(root).as_posix()
                         if path.lower() not in names:
                             names.add(path.lower())
-                            files[path] = file.stat().st_size
+                            info = file.stat()
+                            files[path] = info.st_size if url == '/list' else int(info.st_mtime)
             return self.json(files)
         if url == '/addons':
             return self.json(self.addons)
@@ -161,7 +176,18 @@ class Handler(Door):
             return self.send_piece(opened(tuple(self.roots), url[6:]))
         if url.startswith('/out/'):
             return self.send_file(inside(self.out, url[5:]))
-        self.send_file(inside(HERE / 'page', 'index.html' if url == '/' else url))
+        if self.site and url == '/':
+            # far from here each of the program's hundred threads would wait for its script: under an address of this
+            # edition's the browser keeps them
+            text = (HERE / 'page/index.html').read_text(encoding='utf-8').replace('<link', f'<base href="/v/{edition()}/"><link', 1).encode()
+            self.head(200, len(text), TYPES['.html'])
+            return self.wfile.write(text) if self.command != 'HEAD' else None
+        old = {}
+        if url.startswith('/v/'):
+            _, _, name, url = url.split('/', 3) if url.count('/') > 2 else (*url.split('/', 2), '')
+            if name == edition():
+                old = {'Cache-Control': 'private, max-age=31536000, immutable'}
+        self.send_file(inside(HERE / 'page', 'index.html' if url == '/' else url), **old)
 
 
 def addresses():
@@ -192,11 +218,12 @@ def main():
     ap.add_argument('--online', action='store_true', help='open the door for friends')
     ap.add_argument('--guests-port', type=int, default=8081)
     ap.add_argument('--guests-url', default=env('CTR_GUESTS_URL') or '', help='the address friends use, if not this PC\'s')
+    ap.add_argument('--site', default=env('CTR_SITE') or '', help='the name of a private server of yours: only behind HTTPS and a login (web/deploy)')
     ap.add_argument('--out', type=pathlib.Path, default=HERE / 'out')
     ap.add_argument('--no-browser', action='store_true')
     ap.add_argument('--tests', action='store_true', help='keep in <out>/page what a page opened with ?test= sends')
     args = ap.parse_args()
-    Handler.out, Handler.tests = args.out.resolve(), args.tests
+    Handler.out, Handler.tests, Handler.site = args.out.resolve(), args.tests, args.site.lower()
     if not (Handler.out / 'boot/boot.wasm').is_file():
         sys.exit('first make it from your game: python web/build.py <folder with your game>')
     if args.folder:

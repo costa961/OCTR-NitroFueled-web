@@ -1,0 +1,11 @@
+# only what the server uses; never web/out or a game
+*
+!scripts/content_profile.py
+!scripts/prepare.py
+!scripts/game_check.py
+!scripts/patches.py
+!web/play.py
+!web/tools
+!web/page
+!web/deploy/serve.sh
+**/__pycache__

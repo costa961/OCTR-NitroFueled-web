@@ -66,6 +66,10 @@ holds nothing of the game, the volume does: it is for you only. `.env.example` t
 under a name of yours (`--profile https`), and how to add mods. If Docker on Windows refuses with "additional privileges
 requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
+## On a server of your own
+
+[deploy/](deploy/README.md) puts it on a private server, behind HTTPS and a login: `python web/deploy/ship.py user@server <folder>`.
+
 ## Not there yet
 
 - The game's own online play and its Pit Stop: both need the servers of a game online. The native port has them

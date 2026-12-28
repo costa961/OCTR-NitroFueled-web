@@ -7,6 +7,8 @@
   <p id="problem" hidden></p>
   <div class="row"><button id="play" hidden>Play</button><button id="online" class="other" hidden>Play online with friends</button></div>
   <p id="found"></p>
+  <div id="far-game" hidden><p class="note" id="far-has"></p><progress id="far-bar" max="1" value="0" hidden></progress>
+    <div class="row"><button id="far-get" class="other">Download the whole game</button><button id="far-drop" class="other">Delete it from this computer</button></div></div>
   <div class="row"><button id="pick" class="other" hidden>Choose the folder of your game</button><input id="folder" type="file" webkitdirectory hidden></div>
   <label class="setting">Language <select id="language"></select></label>
   <label class="switch">Logo videos at the start <input type="checkbox" role="switch" id="intros"></label>
@@ -44,6 +46,6 @@
   <div class="row"><button id="controls-now" class="other">Controls</button><button id="session-now" class="other">Online session</button></div>
   <div class="bar"><button id="menu" class="other">Leave the game</button><button class="done">Go on playing</button></div></dialog>
 <dialog id="ask"><form method="dialog"><label for="words"></label><input id="words" autocomplete="off" spellcheck="false"><button value="ok">OK</button><button value="" type="button" class="other">Cancel</button><small>Enter: OK. Esc: cancel. On a controller: the button at the bottom, the one on the right.</small></form></dialog>
-<div id="help" hidden><b id="wait">Getting ready: this takes a few seconds.<br></b><span id="keys"></span><br>Players 2 to 4: connect more controllers, or <kbd>K</kbd> to make the keyboard a player of its own<br><kbd>F</kbd> full screen &nbsp;<kbd>F2</kbd> options &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
+<div id="help" hidden><b id="wait">Getting ready: this takes a few seconds.<span id="came"></span><br></b><span id="keys"></span><br>Players 2 to 4: connect more controllers, or <kbd>K</kbd> to make the keyboard a player of its own<br><kbd>F</kbd> full screen &nbsp;<kbd>F2</kbd> options &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
 <div id="log">Starting…</div><div id="counter" hidden></div><div id="panel" hidden></div>
 <script type="module" src="main.mjs"></script>

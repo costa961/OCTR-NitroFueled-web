@@ -1,0 +1,25 @@
+# For a Caddy that already has ports 80 and 443 (compose.shared.yml): add this site to its Caddyfile, with your name.
+# PRIVATE: keep the login. The password is a hash: docker run --rm caddy:2.11-alpine caddy hash-password --plaintext 'the password'
+# (A Caddy that runs in a container does not see 127.0.0.1 of the server: README.md.)
+ctr.example.com {
+	redir /friends /friends/ 308
+	handle_path /friends/* {
+		reverse_proxy 127.0.0.1:8084
+	}
+	handle {
+		basic_auth {
+			player1 REPLACE_WITH_THE_HASH
+		}
+		reverse_proxy 127.0.0.1:8083
+	}
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type application/wasm
+			header Content-Type text/*
+			header Content-Type application/json
+		}
+	}
+	header X-Robots-Tag "noindex, nofollow"
+}

@@ -27,15 +27,15 @@ function help() {
 async function run() {
   // the local server's copy of the game, when it was given one; or a folder chosen here
   const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null), test = q.has('test')
-  const [list, made, addons] = await Promise.all([json('/list'), json('/out/boot/made_from.json'), json('/addons')]), served = Object.keys(list ?? {}).length > 0
+  const [list, made, addons, times] = await Promise.all([json('/list'), json('/out/boot/made_from.json'), json('/addons'), json('/times')]), served = Object.keys(list ?? {}).length > 0
   if (test && q.has('set')) save(JSON.parse(q.get('set')))
-  box.hidden = true; const m = menu({ made, served, addons: addons ?? [], live }); keep = m.keep
+  box.hidden = true; const m = menu({ made, served, sizes: list, times, addons: addons ?? [], live }); keep = m.keep
   const { files, addons: owned, online, context } = served && test && !q.has('menu') ? (($('start').hidden = true), { addons: addons ?? [] }) : await m.chosen
   help(); $('help').hidden = false; box.hidden = !test; const s = load()
   const silent = (is) => { box.hidden = !is; log(is ? 'The game has not answered for half a minute. If it stays like this, reload the page: what the game had saved is kept.' : 'The game answers again.') }
   let before = 0, at = 0; $('counter').hidden = !s.counter
   const shown = (n) => { const t = performance.now(); if (at) $('counter').textContent = `${Math.round((n - before) * 1000 / (t - at))} FPS`; before = n; at = t }
-  const game = live.game = await start({ files, addons: owned, sizes: list, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
+  const game = live.game = await start({ files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
   const pad = live.input = input(game.press, log, s), far = session({ live, log })
   // a controller does not always count as somebody being there: the screen stays on while this page is in view
   const awake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(() => log('page: the screen stays on')).catch((e) => log(`page: the screen may go off: ${e.message}`)) }

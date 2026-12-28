@@ -42,7 +42,25 @@ def main():
     check('no way out of the folder', ask(owner, 'GET', '/out/%2e%2e/%2e%2e/play.py')[0] == 404)
     check('another name for this host', ask(owner, 'GET', '/list', Host='evil.example')[0] == 403)
     check('another site', ask(owner, 'POST', '/stream/host', {}, Origin='http://evil.example')[0] == 403)
-    for path in ('/game/secret.bin', '/out/secret.bin', '/list', '/addons', '/guests', '/index.html', '/main.mjs', '/../play.py', '/save?name=x'):
+    # a private server of one's own (web/deploy)
+    check('no times on this PC', ask(owner, 'GET', '/times') == (200, None))
+    play.Handler.site = 'ctr.example'
+    check('its own name', ask(owner, 'GET', '/list', Host='ctr.example')[1] == {'secret.bin': 10})
+    check('no other name', ask(owner, 'GET', '/list', Host='ctr.example.evil')[0] == 403 and ask(owner, 'GET', '/list', Host='')[0] == 403)
+    check('when a file changed', ask(owner, 'GET', '/times', Host='ctr.example')[1] == {'secret.bin': int((made / 'secret.bin').stat().st_mtime)})
+    c = http.client.HTTPConnection('127.0.0.1', owner)
+    c.request('HEAD', '/out/secret.bin')
+    r = c.getresponse()
+    check('is the copy still good', r.getheader('X-Size') == '10' and r.getheader('X-Version') and r.read() == b'')
+    page = ask(owner, 'GET', '/', Host='ctr.example')[1].decode()
+    base = page.split('<base href="')[1].split('"')[0]
+    for path, kept in ((f'{base}main.mjs', True), ('/v/old/main.mjs', False), ('/main.mjs', False)):
+        c.request('GET', path)
+        r = c.getresponse()
+        check(f'{path} is kept or not', r.status == 200 and r.read().startswith(b'//') and ('immutable' in r.getheader('Cache-Control')) == kept)
+    check('no way out of that folder either', ask(owner, 'GET', f'{base}%2e%2e/play.py')[0] == 404 and ask(owner, 'GET', '/v/x')[0] == 404)
+    play.Handler.site = ''
+    for path in ('/game/secret.bin', '/out/secret.bin', '/list', '/times', '/addons', '/guests', '/index.html', '/main.mjs', '/../play.py', '/save?name=x'):
         check(f'friends get no {path}', ask(guest, 'GET', path)[0] == 404)
     check('friends save nothing', ask(guest, 'POST', '/save?name=x', {})[0] == 400 and ask(owner, 'POST', '/save?name=x', {})[0] == 400)
     for path in play.GUEST_FILES:
@@ -77,7 +95,11 @@ def main():
     sessions.GONE = -1  # nobody has asked for that long
     play.Door.sessions.post('none', {}, False)
     check('who stops asking is gone', not play.Door.sessions.peers)
-    check('too much', ask(guest, 'POST', '/stream/join', {'name': 'x' * sessions.BODY})[0] == 403)
+    try:
+        much = ask(guest, 'POST', '/stream/join', {'name': 'x' * sessions.BODY})[0]
+    except ConnectionError:  # it hung up before all of it was sent
+        much = 403
+    check('too much', much == 403)
     print(f'{good} checks, all good')
 
 

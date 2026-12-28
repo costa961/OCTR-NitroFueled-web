@@ -1,0 +1,41 @@
+# Caddy in front of the game (compose.yml): HTTPS for CTR_HOST, which the page needs (WebGPU, shared memory), and the login.
+# users.caddy is written at each start by caddy-entry.sh from CTR_USERS.
+# PRIVATE: whoever passes the login can download your game. Keep it on.
+{
+	admin off
+}
+(game) {
+	reverse_proxy game:8080 {
+		transport http {
+			keepalive 30s
+		}
+	}
+}
+{$CTR_HOST} {
+	# what is made from the game travels compressed; the game's own files do not (pieces of files)
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type application/wasm
+			header Content-Type text/*
+			header Content-Type application/json
+		}
+	}
+	header -Server
+	header -Via
+	header X-Robots-Tag "noindex, nofollow"
+	# the page friends join with: nothing of the game behind this door, only a session's code opens it
+	redir /friends /friends/ 308
+	handle_path /friends/* {
+		reverse_proxy game:8081 {
+			transport http {
+				keepalive 30s
+			}
+		}
+	}
+	import /etc/caddy/users.caddy
+	handle_errors {
+		header -Server
+	}
+}

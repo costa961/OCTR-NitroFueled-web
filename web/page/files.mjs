@@ -2,6 +2,7 @@
 //   /app0      the user's own game: File objects from a folder they chose, or the local server's /game/; never written
 //   the rest   saves and temporary files: in memory, and kept in the browser's private storage (OPFS, "user/")
 // Request (calls.sab): Int32 [0] lock, [1] state (1 asked, 2 answered), [2] operation; BigInt64 [2..6] arguments, [7] the result
+import { keeper, part } from './kept.mjs'
 export const OPERATIONS = ['open', 'close', 'read', 'write', 'path', 'list', 'stat']
 export function caller(sab) {
   const s = new Int32Array(sab), a = new BigInt64Array(sab)
@@ -28,7 +29,7 @@ export async function answer(sab, does) {
 }
 const normal = (p) => { const out = []; for (const x of p.split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x) } return '/' + out.join('/') }
 
-if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, files, addons = [], without = [] } }) => {
+if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, times, files, addons = [], without = [] } }) => {
   const say = (log) => postMessage({ log }), NOW = () => Date.now() / 1000
   /* the game: names as the program spells them, found without regard to case */
   const game = new Map(), folders = new Map([['', new Map()]])
@@ -38,6 +39,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
   }
   const wanted = ([name]) => !without.includes(name.toLowerCase()) // the program does without a video that is not there
   if (files) for (const [name, file] of [...files].filter(wanted)) add(name, file.size, file); else for (const [name, size] of Object.entries(sizes).filter(wanted)) add(name, size)
+  const kept = times && !files ? await keeper(times, say).catch((e) => { say(`files: the game is not kept on this computer: ${e.message}`); return null }) : null
   /* the user's */
   const mine = new Map(), dirs = new Set(['/']); let store = null
   const grow = (f, n) => { if (f.data.length < n) { const d = new Uint8Array(Math.max(n, f.data.length * 2, 4096)); d.set(f.data.subarray(0, f.size)); f.data = d } }
@@ -60,8 +62,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
   const blocks = new Map(), BLOCK = 1 << 20, KEPT = 64, AHEAD = 4 // the last pieces read, and those on their way
   async function fetchBytes(f, from, to) {
     if (f.file) return new Uint8Array(await f.file.slice(from, to).arrayBuffer())
-    const r = await fetch('/game/' + f.name.split('/').map(encodeURIComponent).join('/'), { headers: { Range: `bytes=${from}-${to - 1}` } })
-    if (r.status !== 206) fail('EIO'); return new Uint8Array(await r.arrayBuffer())
+    return kept ? kept.bytes(f, from, to) : part(f.name, from, to)
   }
   /** piece b of a file: its bytes, or a promise of them */
   function block(f, b) {

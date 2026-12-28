@@ -2,6 +2,7 @@
 import { choose } from './choose.mjs'
 import { controls } from './controls.mjs'
 import { take, bring } from './saves.mjs'
+import { here, forget, download as fetchGame } from './kept.mjs'
 import { QUALITY } from './stream.mjs'
 import { load, save, languages, language, PICTURES } from './settings.mjs'
 const $ = (id) => document.getElementById(id), LOG = 'ctr-log'
@@ -22,9 +23,29 @@ function bind(id, key, changed = () => {}) {
   e.addEventListener(e.type === 'range' ? 'input' : 'change', () => changed(save({ [key]: typeof load()[key] === 'number' ? +e[is] : e[is] }))); return () => { e[is] = load()[key] }
 }
 
-/** made: what the program here was made from (made_from.json), or null; served: the server has the game; live: what runs now, to tell it of changes.
+/** the game on a server far from here: what this computer has of it, and all of it at once for who wants no wait in the game */
+function remote(sizes, times, say) {
+  const all = Object.values(sizes).reduce((a, b) => a + b, 0), gb = (n) => (n / 1e9).toFixed(1), get = $('far-get'), drop = $('far-drop'); let has = 0, coming = null
+  const show = () => {
+    $('far-has').textContent = `On this computer: ${gb(has)} of ${gb(all)} GB. The rest comes while you play, and is kept: a track takes longer the first time.`
+    get.textContent = coming ? 'Stop the download' : 'Download the whole game'; get.hidden = has >= all; drop.hidden = !has || !!coming; $('far-bar').hidden = !coming; $('far-bar').value = has / all
+  }
+  const look = async () => { has = await here(sizes, times).catch(() => 0); show() }
+  const stop = async () => { if (coming) await coming.stop() }
+  get.onclick = async () => {
+    if (coming) return stop()
+    // the browser tells less room than there is (navigator.storage.estimate), so none is asked for first: a full disk stops it
+    navigator.storage.persist?.(); say(''); coming = fetchGame(sizes, times, (n) => { has += n; show() }); show() // persist: the browser does not throw it away by itself
+    try { await coming.done } catch (e) { say(`The download stopped: ${e.message}. What came is kept: start it again to go on.`) }
+    coming = null; look()
+  }
+  drop.onclick = async () => { if (!confirm('Delete the copy of the game from this browser? Your saves stay.')) return; try { await forget() } catch (e) { say(`It could not be deleted: ${e.message}`) } look() }
+  $('far-game').hidden = false; look(); return { stop }
+}
+
+/** made: what the program here was made from (made_from.json), or null; served: the server has the game; sizes, times: its files, when that server is far from here (else times is null); live: what runs now, to tell it of changes.
  *  -> { chosen: a promise of { files, addons, online, context } once the user starts, options(): the dialog over the game, keep(line): for the messages, session } */
-export function menu({ made, served, addons, live }) {
+export function menu({ made, served, sizes, times, addons, live }) {
   const start = $('start'), can = made?.options ?? {}; start.hidden = false
   const mine = controls((s) => live.input?.change(s))
   bind('volume', 'volume'); bind('counter-on', 'counter'); const now = [bind('volume-now', 'volume', (s) => live.game?.volume(s.volume / 100)), bind('counter-now', 'counter', (s) => { $('counter').hidden = !s.counter })]
@@ -42,17 +63,18 @@ export function menu({ made, served, addons, live }) {
   $('save-file').onchange = async () => { const f = $('save-file').files[0]; $('save-file').value = ''; if (!f || !confirm('Bring in the saves of this file? Those of the same name in this browser are replaced.')) return; try { say(`${await bring(f)} files brought in.`) } catch (e) { say(`The saves could not be brought in: ${e.message}`) } }
   const lines = []; let writing = 0; const last = (() => { try { return localStorage.getItem(LOG) } catch { return null } })()
   $('report').hidden = !last; $('report').onclick = () => download(new Blob([last], { type: 'text/plain' }), 'ctr-messages.txt')
+  const far = served && times && made ? remote(sizes, times, say) : null
   const chosen = new Promise((done) => {
     const play = $('play'), online = $('online'); let get = async () => ({ addons }), bad = !made
     const ready = (is) => { play.hidden = online.hidden = bad || !is }
     const go = async (session) => {
       const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }), full = load().full ? document.documentElement.requestFullscreen().catch(() => {}) : null // both only while the page is being clicked
-      play.disabled = online.disabled = true; const game = await get(); play.disabled = online.disabled = false; await full
+      play.disabled = online.disabled = true; const game = await get(); await far?.stop(); play.disabled = online.disabled = false; await full
       if (!game) { context.close(); return } start.hidden = true; done({ ...game, online: session, context })
     }
     play.onclick = () => go(false); online.onclick = () => $('session').showModal(); $('host').addEventListener('click', () => { if (!start.hidden) { $('session').close(); go(true) } })
     if (!made) { $('problem').hidden = false; $('problem').textContent = 'The program is not here yet. It has to be made once from your game, on this computer:\npython web/build.py <folder of your game>' }
-    if (served) { ready(true); $('found').textContent = 'Your game is on this computer\'s server.' } else if (made) choose(made, ready).then((g) => { get = g })
+    if (served) { ready(true); $('found').textContent = far ? 'Your game is on your own server.' : 'Your game is on this computer\'s server.' } else if (made) choose(made, ready).then((g) => { get = g })
     missing().then((no) => { if (no.length) { bad = true; ready(false); $('pick').hidden = true; $('problem').hidden = false; $('problem').textContent = `This browser cannot run the game. It lacks: ${no.join(', ')}. Use an up-to-date Chrome or Edge.` } })
   })
   return { chosen, options: () => { now.forEach((f) => f()); $('options').showModal() },

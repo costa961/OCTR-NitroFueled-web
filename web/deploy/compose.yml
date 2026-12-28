@@ -1,0 +1,40 @@
+# The game in the browser on a PRIVATE server of your own (README.md): the game's server and Caddy in front of it, which
+# does HTTPS (a Let's Encrypt certificate, by itself) and the login. Only Caddy is reached from outside, on 80 and 443.
+# In .env next to this file: see .env.example. Then: docker compose up -d && docker compose logs -f
+name: ctr-server
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    entrypoint: ["/bin/sh", "/etc/caddy/entry.sh"]
+    environment:
+      CTR_HOST: ${CTR_HOST:?set CTR_HOST in .env, the name players open (ctr.example.com)}
+      CTR_USERS: ${CTR_USERS:?set CTR_USERS in .env (name:password name:password)}
+      CTR_COOKIE_SECRET: ${CTR_COOKIE_SECRET:?set CTR_COOKIE_SECRET in .env (openssl rand -hex 32)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-entry.sh:/etc/caddy/entry.sh:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [game]
+    logging: { driver: local }
+  game:
+    image: ctr-server:local
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    environment:
+      CTR_SITE: ${CTR_HOST}
+      CTR_ICE_SERVERS: ${CTR_ICE_SERVERS:-}
+    volumes:
+      - ./game:/game:ro
+      - ./made:/made:ro
+      - ./mods:/mods:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }
+volumes:
+  caddy-data:
+  caddy-config:

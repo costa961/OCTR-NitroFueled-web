@@ -1,12 +1,14 @@
 // Starts the program in this page: its files, the renderer, then its first thread.
 import { sound } from './sound.mjs'
+import { program } from './kept.mjs'
 const IMAGE = 0x20000000
-/** silent(is it): the renderer has said nothing for half a minute, or speaks again; canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy, whose sizes: path -> bytes; without: paths the program is told are not there; addons: labels of the user's; ask(title, text, most, signal): the program wants a text, a promise of it or of null (the signal: it no longer does); log(text); stopped(text); settings: settings.mjs's numbers(); context: the page's AudioContext; volume; shown(n): this many pictures so far */
-export async function start({ canvas, files, sizes, addons, without = [], log, stopped, silent, ask, test, settings, context, volume = 1, shown }) {
+/** silent(is it): the renderer has said nothing for half a minute, or speaks again; canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy, whose sizes: path -> bytes; times: path -> when it was changed, on a server far from here: what is read is kept (kept.mjs), and came(share) tells how much of the program is here; without: paths the program is told are not there; addons: labels of the user's; ask(title, text, most, signal): the program wants a text, a promise of it or of null (the signal: it no longer does); log(text); stopped(text); settings: settings.mjs's numbers(); context: the page's AudioContext; volume; shown(n): this many pictures so far */
+export async function start({ canvas, files, sizes, times, came = () => {}, addons, without = [], log, stopped, silent, ask, test, settings, context, volume = 1, shown }) {
   if (!crossOriginIsolated) throw new Error('this page must be served with the isolation headers (web/play.py does)')
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r }
   const origin = performance.timeOrigin + performance.now(), sab = new SharedArrayBuffer(64)
-  const [module, image, pack] = await Promise.all([WebAssembly.compileStreaming(get('/out/boot/boot.wasm')), get('/out/boot/image.bin').then((r) => r.arrayBuffer()), get('/out/shaders/shaders.pack').then((r) => r.arrayBuffer())])
+  const parts = {}, bring = (u) => (times ? program(u, (n, of) => { parts[u] = [n, of]; const all = Object.values(parts); came(all.reduce((s, p) => s + p[0], 0) / all.reduce((s, p) => s + p[1], 0)) }) : get(u))
+  const [module, image, pack] = await Promise.all([WebAssembly.compileStreaming(bring('/out/boot/boot.wasm')), bring('/out/boot/image.bin').then((r) => r.arrayBuffer()), bring('/out/shaders/shaders.pack').then((r) => r.arrayBuffer())])
   log(`page: everything is here after ${((performance.timeOrigin + performance.now() - origin) / 1000).toFixed(1)} s`)
   const memory = new WebAssembly.Memory({ initial: 0x6000n, maximum: 0x20000n, shared: true, address: 'i64' })
   new Uint8Array(memory.buffer).set(new Uint8Array(image), IMAGE)
@@ -21,7 +23,7 @@ export async function start({ canvas, files, sizes, addons, without = [], log, s
   const thread = (t) => worker('thread.mjs', `thread ${t}`, { memory, module, thread: t, sab, origin })
   const report = () => Promise.race([thread(-1n), new Promise((r) => setTimeout(r, 3000))])
   const screen = canvas.transferControlToOffscreen()
-  await worker('files.mjs', 'files', { memory, sab, sizes, files, addons, without })
+  await worker('files.mjs', 'files', { memory, sab, sizes, times, files, addons, without })
   const gpu = await worker('screen.mjs', 'screen', { memory, module, pack, canvas: screen, test, known: await fetch('/out/shaders/pipelines.json').then((r) => (r.ok ? r.json() : [])) }, [screen])
   if (settings) new Uint32Array(memory.buffer, chosen, 16).set(settings)
   const sounds = sound({ context, memory, table: audio, log, recorded: (r) => fetch('/save?name=sound.f32', { method: 'POST', body: r }) }).then((s) => { speakers = s; s.volume(volume); if (test) setTimeout(() => s.node.port.postMessage(8), 17000); return s }).catch((e) => { log(`sound: ${e}`); return null })

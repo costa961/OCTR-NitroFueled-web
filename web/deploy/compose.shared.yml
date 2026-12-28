@@ -1,0 +1,22 @@
+# The game's server alone, where another proxy already has ports 80 and 443 (README.md, "A server that already has a
+# proxy"): docker compose -f compose.shared.yml up -d
+# PRIVATE: that proxy must ask for a login before 8083; caddy-site.example does.
+name: ctr-server
+services:
+  game:
+    image: ctr-server:local
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    ports: ["127.0.0.1:${CTR_HTTP_PORT:-8083}:8080", "127.0.0.1:${CTR_FRIENDS_HTTP_PORT:-8084}:8081"]
+    environment:
+      CTR_SITE: ${CTR_HOST:?set CTR_HOST in .env, the name players open (ctr.example.com)}
+      CTR_ICE_SERVERS: ${CTR_ICE_SERVERS:-}
+    volumes:
+      - ./game:/game:ro
+      - ./made:/made:ro
+      - ./mods:/mods:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }

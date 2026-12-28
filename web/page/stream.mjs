@@ -7,22 +7,23 @@ import { nothing, bytes } from './input.mjs'
 export const QUALITY = { 540: [540, 3e6, '540p, 3 Mbit/s for each friend (slow upload)'], 720: [720, 6e6, '720p, 6 Mbit/s for each friend'], 1080: [1080, 12e6, '1080p, 12 Mbit/s for each friend (fast upload)'] }
 const PAD_BYTES = 14, STALLED = 500
 
-const post = async (what, body) => { const r = await fetch(`/stream/${what}`, { method: 'POST', body: JSON.stringify(body) }); if (!r.ok && r.status !== 410 && r.status !== 503) throw new Error(`the session service answered ${r.status}`); return r.json() }
+const door = (what) => new URL(`stream/${what}`, location.href) // next to the page: a server may have the friends' one in a folder (web/deploy)
+const post = async (what, body) => { const r = await fetch(door(what), { method: 'POST', body: JSON.stringify(body) }); if (!r.ok && r.status !== 410 && r.status !== 503) throw new Error(`the session service answered ${r.status}`); return r.json() }
 /** the messages for a key, one after the other, until close() */
 function mail(key, on, lost) {
   let open = true, failures = 0
   ;(async () => {
     while (open) {
       try {
-        const r = await fetch(`/stream/next?key=${encodeURIComponent(key)}`); if (r.status === 410) { if (open) lost(); return } if (!r.ok) throw 0
+        const r = await fetch(door(`next?key=${encodeURIComponent(key)}`)); if (r.status === 410) { if (open) lost(); return } if (!r.ok) throw 0
         failures = 0; for (const m of await r.json()) if (open) await on(m)
       } catch { if (++failures > 20) { if (open) lost(); return } await new Promise((r) => setTimeout(r, 1000)) }
     }
   })()
-  const leave = () => navigator.sendBeacon('/stream/leave', JSON.stringify({ key })); addEventListener('pagehide', leave)
+  const leave = () => navigator.sendBeacon(door('leave'), JSON.stringify({ key })); addEventListener('pagehide', leave)
   return { send: (data, to) => post('send', { key, to, data }).catch(() => {}), close: () => { if (open) { open = false; removeEventListener('pagehide', leave); leave() } } }
 }
-const servers = async () => { try { return (await (await fetch('/stream/config')).json()).iceServers } catch { return [] } }
+const servers = async () => { try { return (await (await fetch(door('config'))).json()).iceServers } catch { return [] } }
 
 /** stereo at music quality: a call's sound is mono */
 function stereo(sdp) {

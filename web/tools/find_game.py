@@ -41,13 +41,15 @@ def find(folders):
     title = bases[0][1]['TITLE_ID']
     updates = sorted((g for g in games if g[1].get('CATEGORY') == 'gp' and g[1].get('TITLE_ID') == title),
                      key=lambda g: g[1].get('APP_VER', ''), reverse=True)
-    addons = {}
+    addons, sources = {}, {}
     for path in others:
         label, name, problem = describe_addon(path, title)
         if not problem:
             addons.setdefault(label, name)
+            sources.setdefault(label, path)
     return {'title': title, 'name': bases[0][1].get('TITLE', title), 'version': (updates or bases)[0][1].get('APP_VER', ''),
-            'roots': [g[0].resolve() for g in (*updates[:1], bases[0])], 'addons': sorted(addons.items())}
+            'roots': [g[0].resolve() for g in (*updates[:1], bases[0])], 'addons': sorted(addons.items()),
+            'sources': [sources[k] for k in sorted(sources)]}
 
 
 def describe(game):
