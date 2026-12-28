@@ -4,7 +4,7 @@
 python web/recomp/boot.py --node node.exe --root <update 1.21 folder> --root <base game folder> [--seconds 60]
 Needs: a decrypted dump of your own, Python packages capstone and ziglang, Node 24. Everything it makes stays in --out.
 """
-import argparse, os, pathlib, shutil, struct, subprocess, sys, time
+import argparse, hashlib, json, os, pathlib, shutil, struct, subprocess, sys, time
 
 import gnm, spike, translate
 
@@ -79,6 +79,7 @@ def main():
     ap.add_argument('--shaders', default=HERE.parent / 'out/shaders', type=pathlib.Path, help='made by web/shaders/translate.py and wgsl.py')
     ap.add_argument('--seconds', type=int, default=60)
     ap.add_argument('--keep', action='store_true', help='keep the translated code: only the runtime changed')
+    ap.add_argument('--build-only', action='store_true', help='make it, do not run it')
     args = ap.parse_args()
     out, start = args.out.resolve(), time.time()
     shutil.copyfile(args.shaders / 'shader_table.h', out / 'shader_table.h') if not same(args.shaders / 'shader_table.h', out / 'shader_table.h') else None
@@ -93,6 +94,11 @@ def main():
         '--import-memory', '--shared-memory', '--initial-memory=1610612736', '--max-memory=8589934592',
         '--export=__stack_pointer', '-z', 'stack-size=1048576'))
     print(f'[{time.time() - start:4.0f}s] module: {(out / "boot.wasm").stat().st_size / 1e6:.0f} MB', flush=True)
+    # so that the page can tell whether a game is the one this was made from
+    translate._write(out / 'made_from.json', json.dumps({'title': (out / 'boot_table.h').read_text(encoding='utf-8').split('"')[1],
+                                                         'eboot': hashlib.sha256((out / 'game/eboot.bin').read_bytes()).hexdigest()}))
+    if args.build_only:
+        return 0
     return subprocess.run([args.node, str(HERE / 'boot.mjs'), str(out), str(args.seconds), *map(str, args.root)]).returncode
 
 

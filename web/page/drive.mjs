@@ -1,4 +1,5 @@
 // node drive.mjs browser.exe url seconds [picture.png every]    opens url in a browser of its own and prints its console;
+// FOLDER=path: chosen in the page's #folder, then #play is pressed;
 // COMMANDS=file: lines added to it are run in the page as they come
 // ends when the page logs a line that starts with "DONE", or when the time is up
 import { spawn } from 'node:child_process'
@@ -26,6 +27,11 @@ if (!target) { console.log('the browser did not start'); end(2) } else {
   await new Promise((r) => { ws.onopen = r })
   close = () => send('Browser.close')
   await send('Runtime.enable'); await send('Inspector.enable'); await send('Page.enable'); await send('Page.navigate', { url })
+  if (process.env.FOLDER) {
+    const node = async (selector) => { for (;;) { const { root } = await send('DOM.getDocument'), r = root && await send('DOM.querySelector', { nodeId: root.nodeId, selector }); if (r?.nodeId) return r.nodeId; await new Promise((r) => setTimeout(r, 200)) } }
+    await node('#choose:not([hidden])'); await send('DOM.setFileInputFiles', { files: [process.env.FOLDER], nodeId: await node('#folder') })
+    await node('#play:not([hidden])'); if (picture) await shot(); await send('Runtime.evaluate', { expression: "document.getElementById('play').click()", userGesture: true })
+  }
   if (process.env.COMMANDS) { let done = 0; fs.writeFileSync(process.env.COMMANDS, ''); setInterval(() => { const l = fs.readFileSync(process.env.COMMANDS, 'utf8').split('\n').slice(0, -1); for (; done < l.length; ++done) send('Runtime.evaluate', { expression: l[done] }) }, 100) }
   if (picture && every) setInterval(shot, every * 1000)
   setTimeout(async () => { console.log('-- time is up'); if (picture) await shot(); end(0) }, seconds * 1000)

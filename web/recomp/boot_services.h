@@ -42,7 +42,14 @@ F(rtc_resolution){(void)c;return 1000000;}
 /* the package's own parameters: SKU (3, the full game), then the four of param.sfo; no add-ons */
 F(content_init){if(!A0||!A1)return E32(0x80d90002);__builtin_memset(P(A1),0,40);return 0;}
 F(content_param){if((uint32_t)A0>4||!A1)return E32(0x80d90002);D(A1)=APP_PARAMS[(uint32_t)A0];return 0;}
-F(content_list){if((!A1||!(uint32_t)A2)&&!A3)return E32(0x80d90002);if(A3)D(A3)=0;return 0;}
+/* the add-ons (DLC) the user has: their 16-letter labels one after the other in /addons.bin, which the page writes; what
+   they unlock is in the game itself (src/runtime_content.c) */
+F(content_list){
+    if((!A1||!(uint32_t)A2)&&!A3)return E32(0x80d90002);
+    static char labels[64*16];int fd=host_open("/addons.bin",0,0);int64_t n=0;if(fd>=0){n=host_read(fd,(uint64_t)labels,sizeof labels,0);host_close(fd);}
+    uint32_t have=n<0?0:n/16;if(A1&&(uint32_t)A2){if(have>(uint32_t)A2)have=A2;
+        for(uint32_t i=0;i<have;++i){uint64_t o=A1+24*i;__builtin_memset(P(o),0,24);__builtin_memcpy(P(o),labels+16*i,16);D(o+20)=4;}} /* 4: installed */
+    LOG("add-ons: %d",have);if(A3)D(A3)=have;return 0;}
 /* saves: /savedata/1/<title>/<name>, with <name>.sce_sys/param.bin beside it, as the native port keeps them */
 #define SAVES "/savedata/1/" TITLE_ID "/"
 static Lock save_lock;

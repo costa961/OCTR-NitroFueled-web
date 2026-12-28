@@ -1,8 +1,8 @@
 // Starts the program in this page: its files, the renderer, then its first thread.
 import { sound } from './sound.mjs'
 const IMAGE = 0x20000000
-/** canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy; log(text); stopped(text) */
-export async function start({ canvas, files, log, stopped, test }) {
+/** canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy; addons: labels of the user's; log(text); stopped(text) */
+export async function start({ canvas, files, addons, log, stopped, test }) {
   if (!crossOriginIsolated) throw new Error('this page must be served with the isolation headers (web/page/server.mjs does)')
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r }
   const origin = performance.timeOrigin + performance.now(), sab = new SharedArrayBuffer(64)
@@ -21,7 +21,7 @@ export async function start({ canvas, files, log, stopped, test }) {
   const thread = (t) => worker('thread.mjs', `thread ${t}`, { memory, module, thread: t, sab, origin })
   const report = () => Promise.race([thread(-1n), new Promise((r) => setTimeout(r, 3000))])
   const screen = canvas.transferControlToOffscreen()
-  await worker('files.mjs', 'files', { memory, sab, sizes, files })
+  await worker('files.mjs', 'files', { memory, sab, sizes, files, addons })
   const gpu = await worker('screen.mjs', 'screen', { memory, module, pack, canvas: screen, test, known: await fetch('/out/shaders/pipelines.json').then((r) => (r.ok ? r.json() : [])) }, [screen])
   sound({ memory, table: audio, log, recorded: (r) => fetch('/save?name=sound.f32', { method: 'POST', body: r }) }).then(({ node }) => { if (test) setTimeout(() => node.port.postMessage(8), 17000) }).catch((e) => log(`sound: ${e}`))
   thread(0n)

@@ -17,7 +17,7 @@ export function caller(sab) {
 }
 const normal = (p) => { const out = []; for (const x of p.split('/')) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x) } return '/' + out.join('/') }
 
-if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, files } }) => {
+if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onmessage = async ({ data: { memory, sab, sizes, files, addons = [] } }) => {
   const say = (log) => postMessage({ log }), NOW = () => Date.now() / 1000
   /* the game: names as the program spells them, found without regard to case */
   const game = new Map(), folders = new Map([['', new Map()]])
@@ -33,6 +33,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
     store = await (await navigator.storage.getDirectory()).getDirectoryHandle('user', { create: true })
     for await (const [name, handle] of store.entries()) { const file = await handle.getFile(), p = decodeURIComponent(name); mine.set(p, { data: new Uint8Array(await file.arrayBuffer()), size: file.size, time: file.lastModified / 1000 }); for (let d = p; (d = d.slice(0, d.lastIndexOf('/'))); ) dirs.add(d) }
   } catch (e) { say(`files: saves will not be kept: ${e.message}`) }
+  { const data = new TextEncoder().encode(addons.join('')); mine.set('/addons.bin', { data, size: data.length, time: NOW() }) } // asked anew every time, never kept
   let writing = Promise.resolve()
   const keep = (p) => { if (!store || p.startsWith('/temp') || p.startsWith('/dev')) return; writing = writing.then(async () => {
     const f = mine.get(p), name = encodeURIComponent(p)

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Opens the game in the browser: serves the page, what boot.py and web/shaders made, and your own game, to this PC only.
 
-python web/play.py --root <update 1.21 folder> --root <base game folder> [--port 8080] [--no-browser]
+python web/play.py [folder with your game, its update and your add-ons]... [--port 8080] [--no-browser]
+Without a folder, the page asks for it. web/build.py must have run once.
 """
-import argparse, http.server, json, os, pathlib, posixpath, re, shutil, urllib.parse, webbrowser
+import argparse, http.server, json, os, pathlib, posixpath, re, shutil, sys, urllib.parse, webbrowser
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / 'tools'))
+import find_game
+
 TYPES = {'.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json'}
 
 
@@ -16,7 +20,7 @@ def inside(root, name):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
-    roots, out = [], HERE / 'out'
+    roots, addons, out = [], [], HERE / 'out'
 
     def log_message(self, *_):
         pass
@@ -49,6 +53,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.dumps(files).encode()
             self.head(200, len(body), TYPES['.json'])
             return self.wfile.write(body)
+        if url == '/addons':
+            body = json.dumps(self.addons).encode()
+            self.head(200, len(body), TYPES['.json'])
+            return self.wfile.write(body)
         if url.startswith('/game/'):
             file = next(filter(None, (inside(r, url[6:]) for r in self.roots)), None)
         elif url.startswith('/out/'):
@@ -74,11 +82,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--root', action='append', required=True, type=pathlib.Path)
+    ap.add_argument('folder', nargs='*')
     ap.add_argument('--port', type=int, default=8080)
     ap.add_argument('--no-browser', action='store_true')
     args = ap.parse_args()
-    Handler.roots = [r.resolve() for r in args.root]
+    if not (Handler.out / 'boot/boot.wasm').is_file():
+        sys.exit('first make it from your game: python web/build.py <folder with your game>')
+    if args.folder:
+        try:
+            game = find_game.find(args.folder)
+        except find_game.NotFound as e:
+            sys.exit(str(e))
+        find_game.describe(game)
+        Handler.roots, Handler.addons = game['roots'], [label for label, _ in game['addons']]
     server = http.server.ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     url = f'http://127.0.0.1:{args.port}/'
     print(f'{url}  (Ctrl+C to stop)', flush=True)
