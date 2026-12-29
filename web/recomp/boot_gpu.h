@@ -23,7 +23,7 @@ static int holds(uint32_t v,uint32_t function,uint32_t ref){
 static void ask_flip(void){                    /* the packet of sceGnmSubmitAndFlipCommandBuffers: at the next refresh */
     if(flips_in==flips_out)STOP("GPU: a flip nobody asked for");
     flip.buffer=flips_asked[flips_out&63].buffer;flip.arg=flips_asked[flips_out&63].arg;__atomic_add_fetch(&flips_out,1,5);
-    uint32_t n=settings[1];flip.due=started_at+(vblanks()/n+1)*n*REFRESH;flip.pending=1;}
+    uint32_t n=settings[1];flip.due=n?started_at+(vblanks()/n+1)*n*REFRESH:now();flip.pending=1;}   /* 0: as soon as it is drawn */
 static uint32_t flips_waiting(void){return flips_in-flips_out+flip.pending;}
 static void show(void){
     if(video.current>=0)__atomic_store_n(&video.labels[video.current],0,5);

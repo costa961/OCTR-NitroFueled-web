@@ -28,14 +28,17 @@ answers this computer only.
 
 - **Language**, volume, full screen, a frame rate counter, and the logo videos at the start (off: the game begins sooner).
 - **Controls**: a key and a controller's button for each thing.
-- **Graphics**: the resolution of the scene, 60 or 30 frames a second, motion blur.
+- **Graphics**: the resolution of the scene; the shape of the picture (your screen's own unless you choose one, from 5:4 to 32:9: a
+  squarer screen sees more above and below, a wider one more at the sides, and menus and panels are never stretched); 30 or 60
+  frames a second, or *Unlocked*, as many as the computer can draw; motion blur.
 - **Extras**, from the native port: everything unlocked (also what the Pit Stop sells: then its shelves are empty) and the
   season events.
 - **Export / import saves**: they are kept in the browser, under this address, and clearing the site's data deletes them.
 
 A controller works as it is; more controllers are players 2 to 4 (with one only, K makes the keyboard a player of its own).
-Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and back, Z brake, Esc pause; F full
-screen, F2 options, H the keys again, L messages.
+Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and back, Z brake, Esc pause; double click or F
+full screen, F9 (or F2) options, H the keys again, L messages. *Download logs*, in the menu and in F9, saves what the game said the last time and
+this time, to report a problem.
 
 ## Mods
 
@@ -62,7 +65,7 @@ out as the game is (`sound_streams/...`, say).
 
     python web/play.py <folder> --online
 
-One game, yours: *Play online with friends* in the menu (or F2 while you play) gives a link, and up to three friends who open
+One game, yours: *Play online with friends* in the menu (or F9 while you play) gives a link, and up to three friends who open
 it see and hear your game and are players 2 to 4 of its split screen. They need a browser, a controller or a keyboard, and
 nothing of the game. Picture, sound and controllers go from browser to browser (WebRTC); this server only introduces them.
 
@@ -116,5 +119,5 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
   (`gpu.mjs`); `net.mjs` is the game's network, `stream.mjs`, `session.mjs` and `guest.html` are the sessions with friends.
 - `play.py`, `tools/sessions.py`: the server and its two doors. `tools/online.py`: the way from the browser to the game server
   (`online/`), and the console's web services (friends, sessions, invitations). `docker/`: the container.
-- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `test_online.py`, `net_test.mjs`, `saves_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
+- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `test_online.py`, `net_test.mjs`, `saves_test.mjs`, `settings_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
   load).

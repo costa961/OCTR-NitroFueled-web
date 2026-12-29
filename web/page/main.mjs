@@ -1,10 +1,10 @@
 // The page: the menu, then the game. For tests: ?test=seconds (no menu when the server has the game; pictures of what the game shows
 // go to out/page, and the page says DONE at the end), &set={"language":"it"} settings for this run, &press=8:cross,12:down buttons held for a moment then
 import { start } from './game.mjs'
-import { input, BUTTONS, ACTIONS, typing } from './input.mjs'
+import { input, BUTTONS, ACTIONS, typing, fullscreen } from './input.mjs'
 import { menu } from './menu.mjs'
 import { session } from './session.mjs'
-import { load, save, numbers, INTROS } from './settings.mjs'
+import { load, save, numbers, shaped, INTROS } from './settings.mjs'
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), box = $('log'), lines = [], t0 = performance.now(), live = {}
 let keep = () => {}
 const log = (t) => { if (t.startsWith('frame ')) $('wait').hidden = true; const line = `[${((performance.now() - t0) / 1000).toFixed(1)}] ${t}`; console.log(line); keep(line); lines.push(t); if (lines.length > 14) lines.shift(); box.textContent = lines.join('\n') }
@@ -24,6 +24,7 @@ function help() {
   const s = load(), key = (n) => (s.keys[n] ?? ACTIONS.find((a) => a[0] === n)[2]).replace(/^Key|^Digit/, '').replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('Escape', 'Esc')
   $('keys').replaceChildren('Controller: any the browser knows. Keyboard: ', ...[[['cross'], 'accelerate / confirm'], [['left', 'right'], 'steer'], [['l1', 'r1'], 'jump and drift'], [['circle'], 'use item / back'], [['square'], 'brake'], [['options'], 'pause']].flatMap(([names, what]) => [...names.flatMap((n) => { const k = document.createElement('kbd'); k.textContent = key(n); return [k, ' '] }), `${what}\u2002`]))
 }
+addEventListener('error', (e) => log(`page: ${e.message} (${e.filename}:${e.lineno})`)); addEventListener('unhandledrejection', (e) => log(`page: ${e.reason?.stack ?? e.reason}`))
 async function run() {
   // the local server's copy of the game, when it was given one; or a folder chosen here
   const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null), test = q.has('test')
@@ -44,7 +45,8 @@ async function run() {
   }
   const signed = (is) => { if (is !== true) notice(is, 15) }
   const invited = (from) => notice(`${from.name} invites you to their race.`, 60, () => live.game.join(from))
-  const game = live.game = await start({ net, online: signed, invited, files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
+  const shape = shaped(s, made); log(`page: screen ${screen.width}x${screen.height} x${devicePixelRatio}, picture ${shape ? shape.size.join('x') : '16:9'} at ${s.picture}, ${s.rate || 'no'} frames a second${s.rate ? '' : ' limit'}`)
+  const game = live.game = await start({ net, online: signed, invited, files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), shape, volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
   const pad = live.input = input(game.press, log, s), far = session({ live, log })
   // a controller does not always count as somebody being there: the screen stays on while this page is in view
   const awake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(() => log('page: the screen stays on')).catch((e) => log(`page: the screen may go off: ${e.message}`)) }
@@ -52,14 +54,15 @@ async function run() {
   box.hidden = true; const hide = setTimeout(() => { $('help').hidden = true }, 20000)
   new MutationObserver(() => game.blind(!!document.querySelector('dialog[open]:not(#ask)'))).observe(document.body, { subtree: true, attributeFilter: ['open'] })
   addEventListener('keydown', (e) => {
-    if (e.code === 'F2' && !e.repeat) { e.preventDefault(); const d = $('options'); if (d.open) d.close(); else if (!document.querySelector('dialog[open]')) m.options(); return }
+    if (['F9', 'F2'].includes(e.code) && !e.repeat) { e.preventDefault(); const d = $('options'); if (d.open) d.close(); else if (!document.querySelector('dialog[open]')) m.options(); return }
     if (typing(e) || e.repeat || e.ctrlKey || e.altKey || e.metaKey || Object.values(load().keys).includes(e.code)) return
-    if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape'])).catch(() => {})
+    if (e.code === 'KeyF') fullscreen()
     if (e.code === 'KeyH') { clearTimeout(hide); help(); $('help').hidden = !$('help').hidden }
     if (e.code === 'KeyK') pad.apart()
     if (e.code === 'KeyJ' && accept) { const yes = accept; accept = null; $('notice').hidden = true; yes() }
     if (e.code === 'KeyL') box.hidden = !box.hidden
   })
+  $('screen').addEventListener('dblclick', fullscreen)
   if (document.fullscreenElement) navigator.keyboard?.lock?.(['Escape']).catch(() => {})
   if (online) far.begin()
   for (const p of (q.get('press') ?? '').split(',').filter(Boolean)) { const [at, name] = p.split(':'); setTimeout(() => { log(`pressed ${name}`); pad.hold(BUTTONS[name], 200) }, at * 1000) }

@@ -9,7 +9,7 @@ function trust(image, key) {
   return false
 }
 /** silent(is it): the renderer has said nothing for half a minute, or speaks again; canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy, whose sizes: path -> bytes; times: path -> when it was changed, on a server far from here: what is read is kept (kept.mjs), and came(share) tells how much of the program is here; without: paths the program is told are not there; addons: labels of the user's; ask(title, text, most, signal): the program wants a text, a promise of it or of null (the signal: it no longer does); log(text); stopped(text); settings: settings.mjs's numbers(); context: the page's AudioContext; volume; shown(n): this many pictures so far */
-export async function start({ canvas, files, sizes, times, came = () => {}, addons, without = [], log, stopped, silent, ask, test, settings, context, volume = 1, shown, net, online, invited }) {
+export async function start({ canvas, files, sizes, times, came = () => {}, addons, without = [], log, stopped, silent, ask, test, settings, shape, context, volume = 1, shown, net, online, invited }) {
   if (!crossOriginIsolated) throw new Error('this page must be served with the isolation headers (web/play.py does)')
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r }
   const origin = performance.timeOrigin + performance.now(), sab = new SharedArrayBuffer(64)
@@ -29,9 +29,10 @@ export async function start({ canvas, files, sizes, times, came = () => {}, addo
   })
   const thread = (t) => worker('thread.mjs', `thread ${t}`, { memory, module, thread: t, sab, origin })
   const report = () => Promise.race([thread(-1n), new Promise((r) => setTimeout(r, 3000))])
+  if (shape) [canvas.width, canvas.height] = shape.size
   const screen = canvas.transferControlToOffscreen()
   await worker('files.mjs', 'files', { memory, sab, sizes, times, files, addons, without })
-  const gpu = await worker('screen.mjs', 'screen', { memory, module, pack, canvas: screen, test, known: await fetch('/out/shaders/pipelines.json').then((r) => (r.ok ? r.json() : [])) }, [screen])
+  const gpu = await worker('screen.mjs', 'screen', { memory, module, pack, canvas: screen, view: shape?.view, test, known: await fetch('/out/shaders/pipelines.json').then((r) => (r.ok ? r.json() : [])) }, [screen])
   if (settings) new Uint32Array(memory.buffer, chosen, 16).set(settings)
   // before the first thread: the program looks at the network as it starts
   const line = net && await worker('net.mjs', 'net', { memory, module, name: net.name, key: net.key, url: `${location.origin.replace('http', 'ws')}/online/ws` })

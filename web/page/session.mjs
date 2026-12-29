@@ -7,7 +7,7 @@ export function session({ live, log }) {
   let on = null
   const show = () => {
     $('session-new').hidden = !!on; $('session-on').hidden = !on; $('panel').hidden = !on
-    if (on) { const f = on.friends(); $('friends').textContent = f.length ? f.join('\n') : 'Nobody is here yet.'; $('friends').style.whiteSpace = 'pre-line'; $('panel').textContent = f.length ? f.join('\n') : 'Online session: waiting for friends (F2: the link)' }
+    if (on) { const f = on.friends(); $('friends').textContent = f.length ? f.join('\n') : 'Nobody is here yet.'; $('friends').style.whiteSpace = 'pre-line'; $('panel').textContent = f.length ? f.join('\n') : 'Online session: waiting for friends (F9: the link)' }
   }
   async function begin() {
     if (on || !live.game) return
@@ -15,7 +15,7 @@ export function session({ live, log }) {
     try {
       const doors = await fetch('/guests').then((r) => (r.ok ? r.json() : null)).catch(() => null)
       if (!doors) throw new Error('The door for friends is closed. Start the server with it open: python web/play.py --online')
-      on = await host({ name: s.name || 'Player 1', canvas: $('screen'), track: live.game.video, sound: sound ? sound.stream() : new MediaStream(), quality: s.quality, rate: s.rate, pads: live.input, log, changed: show })
+      on = await host({ name: s.name || 'Player 1', canvas: $('screen'), track: live.game.video, sound: sound ? sound.stream() : new MediaStream(), quality: s.quality, rate: s.rate || 60, pads: live.input, log, changed: show })
       $('link').value = doors.length ? `${doors[0]}/#${on.code}` : on.code
       $('link-note').textContent = `${/^https?:\/\/(127\.|localhost)/.test($('link').value) ? 'This link works on this computer only: web/docker/.env.example tells how to open it to your friends. ' : ''}Send this link to your friends${doors.length ? '' : ' (the code: they open this computer\'s address, on the friends\' port)'}. In the game choose Local Arcade and set Players to how many you are: each friend chooses a racer with their own controller. Keep this page in front: behind other windows or tabs it may slow down.`
       show(); if (!$('session').open) $('session').showModal()

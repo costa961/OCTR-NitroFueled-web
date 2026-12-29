@@ -125,8 +125,8 @@ F(audio_output){int i=audio_port(A0);if(i<0)return E32(0x80260003);if(!A1)return
     hear(i,A1);if(heard[i].playing){uint32_t q=heard[i].written-heard[i].read;if(q>4800)sound[i].due+=period/32;else if(q<1800)sound[i].due-=period/32;}   /* the speakers' clock leads */
     return sound[i].frames*sound[i].channels;}
 F(audio_state){int i=audio_port(A0);if(i<0)return E32(0x80260003);if(!A1)return E32(0x80260004);__builtin_memset(P(A1),0,32);ST16(A1,1);ST8(A1+2,sound[i].channels>2?2:sound[i].channels);return 0;}
-/* video output: one 1920x1080 screen at 59.94 Hz */
-#define REFRESH UINT64_C(16683350)
+/* video output: one 1920x1080 screen at 59.94 Hz (the picture's own size: options.py, picture 3) */
+#define REFRESH (settings[1]?UINT64_C(16683350):UINT64_C(2083333))   /* with no limit to the frames, one at 480 Hz, as the native port's */
 static struct { uint64_t labels[16],buffers[16],flips,flip_arg,flip_time,submitted; int current; uint32_t pitch,width,height,format; } video={.current=-1,.flip_arg=~UINT64_C(0)};
 int video_labels(uint64_t *a){*a=(uint64_t)video.labels;return 16;}
 static uint64_t vblanks(void){return (now()-started_at)/REFRESH;}

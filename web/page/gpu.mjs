@@ -98,9 +98,10 @@ function memo(bits) {
 
 /** memory: the program's; at: where gfx.h's queue is; tools: the module's detile_micro, macro_size, detile_macro and sample,
  *  and scratch(bytes), memory of the renderer's own */
-export async function renderer({ memory, at, pack, canvas, tools, log = console.log, lost }) {
+export async function renderer({ memory, at, pack, canvas, view, tools, log = console.log, lost }) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (!adapter) throw new Error('this browser has no WebGPU here')
+  const { vendor, architecture, description } = adapter.info ?? {}; log(`graphics: ${[vendor, architecture, description].filter(Boolean).join(' ')}`)
   const wanted = ['texture-compression-bc', 'texture-compression-unaligned', 'depth32float-stencil8', 'float32-filterable', 'float32-blendable', 'rg11b10ufloat-renderable', 'texture-formats-tier1', 'dual-source-blending']
   for (const f of ['texture-compression-bc', 'depth32float-stencil8', 'texture-formats-tier1']) if (!adapter.features.has(f)) throw new Error(`this graphics card or browser has no ${f}`)
   const limits = {}
@@ -303,7 +304,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
 
   /* ---- programs, layouts, pipelines ---- */
   const modules = new Map(), layouts = new Map(), pipelines = new Map(), groups = new Map()
-  const module = (e, key, options) => { let m = modules.get(key); if (!m) { m = device.createShaderModule({ code: program(e, options), label: e.name }); modules.set(key, m) } return m }
+  const module = (e, key, options) => { let m = modules.get(key); if (!m) { m = device.createShaderModule({ code: program(e, { ...options, view }), label: e.name }); modules.set(key, m) } return m }
   function groupLayout(e, kinds, stage) {
     const known = (e.layouts ??= { vs: {}, ps: {} })[stage], key = Object.entries(kinds).join(); let l = known[key]
     if (l) return l
@@ -349,7 +350,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     return {
       label: `${d.vs} / ${d.ps}`,
       layout: device.createPipelineLayout({ bindGroupLayouts: [drawLayout, vl.layout, pl?.layout ?? emptyLayout] }),
-      vertex: { module: x?.module ?? module(vs, `${vs.name} ${JSON.stringify([d.vk, ps?.modes, d.kinds])}`, { kinds: d.vk, modes: ps?.modes, inputs: d.kinds }), entryPoint: 'vs', buffers: d.buffers },
+      vertex: { module: x?.module ?? module(vs, `${vs.name} ${JSON.stringify([d.vk, ps?.modes, d.kinds, d.back])}`, { kinds: d.vk, modes: ps?.modes, inputs: d.kinds, back: d.back }), entryPoint: 'vs', buffers: d.buffers },
       ...(ps && { fragment: { module: module(ps, `${ps.name} ${JSON.stringify(d.pk)}`, { kinds: d.pk }), entryPoint: 'ps', targets } }),
       primitive: { topology: d.topology, stripIndexFormat: d.strip, frontFace: d.setup >>> 2 & 1 ? 'cw' : 'ccw', cullMode: front && !back ? 'front' : back && !front ? 'back' : 'none' },
       ...(d.depth && { depthStencil: { ...depthState(d.depth, d.dctl, d.masks, d.sops), ...(d.topology.startsWith('triangle') && { depthBias: units, depthBiasSlopeScale: slope }), ...(d.readOnly && { depthWriteEnabled: false }) } }) }
@@ -392,6 +393,18 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     for (const [k, b] of kept) if (frame - b.used > 600) { b.gpu?.destroy(); kept.delete(k) }
     for (const [k, x] of textures) if (frame - x.used > 600 || !x.texture) { x.texture?.destroy(); textures.delete(k) }
     if (groups.size > 20000) groups.clear()
+  }
+  /** whether a panel is large and reaches an edge of the picture: a background, a band or a fade, not a portrait that slides out.
+   *  constants: its matrix first; w: the words of its vertices' stream */
+  function reaches(constants, w, offset, n) {
+    if (n > 256 || u32[constants] !== 0 || u32[constants + 1] < 16) return 1
+    const m = constants + 2, start = u32[w] + u32[w + 1] * 2 ** 32 + u32[w + 3] + offset, stride = u32[w + 4]; if (start % 4 || stride % 4 || !readable(start, n * stride + 12)) return 1
+    const low = [1e9, 1e9], high = [-1e9, -1e9]
+    for (let i = 0; i < n; ++i) {
+      const v = (start + i * stride) / 4, to = (k) => f32[m + k] * f32[v] + f32[m + 4 + k] * f32[v + 1] + f32[m + 8 + k] * f32[v + 2] + f32[m + 12 + k], by = to(3)
+      for (let k = 0; k < 2; ++k) { const x = to(k) / by; low[k] = Math.min(low[k], x); high[k] = Math.max(high[k], x) }
+    }
+    return Math.max(high[0] - low[0], high[1] - low[1]) >= 0.4 ? 1 : 0
   }
   /* ---- one draw ---- */
   /** what a program reads, in the queue's order: textures, then samplers; the slots from 16 up are not the engine's */
@@ -463,8 +476,9 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     let readOnly = false; if (useDepth) for (const st of [a, b]) if (st) for (const r of st.found) if (r.surface === useDepth) readOnly = true
     /* pipeline */
     const bias = (setup >>> 11 & 3) && (rasterLow || rasterHigh)
+    const back = !!view && n === 6 && vs.name.startsWith('Unlit_') // perhaps the wall behind a menu's kart
     let m = 0; const put = (v) => { words[m++] = v }
-    put(input.id); put(u32[k + 3]); put(gs ? gs.index : -1); put(prim << 8 | isize); put(a.kinds); put(b ? b.kinds : 0); put(useDepth ? formatNumber(useDepth.format) : 0); put(blend); put(mask); put(setup & 0x1807 | (readOnly ? 1 << 30 : 0))
+    put(input.id); put(u32[k + 3]); put(gs ? gs.index : -1); put(prim << 8 | isize); put(a.kinds); put(b ? b.kinds : 0); put(useDepth ? formatNumber(useDepth.format) : 0); put(blend); put(mask); put(setup & 0x1807 | (readOnly ? 1 << 30 : 0) | (back ? 1 << 29 : 0))
     put(bias ? rasterLow : 0); put(bias ? rasterHigh : 0); put(dctl & 0x7007f7); put(masks & 0xffff00); put(sops); put(colors.length); for (let i = 0; i < colors.length; ++i) put(colors[i] ? formatNumber(colors[i].format) : 0); for (const v of strides) put(v)
     let made = makingMemo.get(m), quick = null
     if (!made) { quick = words.slice(0, m); made = makings.get(quick.join()); if (made) makingMemo.set(m, made) }
@@ -478,7 +492,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
         expand = { gs: gs.name, options: { modes: ps?.modes, inputs: input.attributes.map((x) => ({ stream: list.indexOf(x.slot), format: x.format, offset: x.offset })), streams: list.length, indexed }, bindings: [...list.keys(), ...(indexed ? [8] : [])] }
       }
       const about = { vs: vs.name, ps: ps?.name, vk, pk, kinds: input.kinds, buffers, colors: Array.from(colors, (s) => s?.format ?? null), depth: useDepth?.format, blend, mask, setup: setup & 0x1807,
-        bias: bias ? [rasterLow, rasterHigh] : 0, dctl: dctl & 0x7007f7, masks: masks & 0xffff00, sops, topology, strip: topology.endsWith('strip') && indexed ? (isize === 2 ? 'uint16' : 'uint32') : undefined, readOnly, expand }
+        bias: bias ? [rasterLow, rasterHigh] : 0, dctl: dctl & 0x7007f7, masks: masks & 0xffff00, sops, topology, strip: topology.endsWith('strip') && indexed ? (isize === 2 ? 'uint16' : 'uint32') : undefined, readOnly, expand, ...(back && { back }) }
       const key = JSON.stringify(about)
       if (!pipelines.has(key)) { pipelines.set(key, making(key, about)); count.pipelines = (count.pipelines ?? 0) + 1; fresh.push(about) } // made on the side: this draw is tried again when it is ready
       made = { key, expand, pipeline: null, vl: expand ? expansion(expand, vs).layout : groupLayout(vs, vk, 'vs'), pl: ps ? groupLayout(ps, pk, 'ps') : null }
@@ -537,6 +551,7 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
       if (offset % 4) { tell('unaligned', `unaligned vertices (${vs.name})`); return }
       fed.push(gpu); at.push(offset)
     }
+    if (view && vs.name.startsWith('Gui')) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
     let g1 = null
     if (gs) {
       const entries = []
@@ -581,6 +596,10 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
     pass.setViewport(vx, upTo(vy, vh), Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
     let x0 = 0, y0 = 0, x1 = width, y1 = height
     if (scissorOn) { const w = i32[X + 2], h = i32[X + 3], y = height - i32[X + 1] - h; x0 = Math.min(width, Math.max(0, i32[X])); y0 = Math.min(height, Math.max(0, y)); x1 = Math.min(width, Math.max(x0, i32[X] + w)); y1 = Math.min(height, Math.max(y0, y + h)) }
+    if (view && scissorOn && vs.name.startsWith('Gui')) { // it goes with the panels, moved in shaders.mjs
+      const moved = (v, low, size, by) => (v <= low + 1 || v >= low + size - 1 ? v : Math.round(low + size / 2 + (v - low - size / 2) * by)), top = upTo(vy, vh)
+      x0 = moved(x0, vx, vw, view[0]); x1 = moved(x1, vx, vw, view[0]); y0 = moved(y0, top, vh, view[1]); y1 = moved(y1, top, vh, view[1])
+    }
     pass.setScissorRect(x0, y0, x1 - x0, y1 - y0)
     if (useDepth && dctl & 1) { const operand = [sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4); pass.setStencilReference(operand ? masks >>> 24 : masks & 255) }
     if (indexed) { pass.setIndexBuffer(ibuf, format, ioffset); pass.drawIndexed(count_, 1, first) } else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : n)
@@ -639,12 +658,13 @@ export async function renderer({ memory, at, pack, canvas, tools, log = console.
   let far = null
   function send(to, h, waiting) {
     for (const b of far?.free ?? []) b.destroy(); far = null; if (!to) return
-    const w = Math.round(h * 16 / 9 / 2) * 2, row = align(w, 256), size = [w, h * 2]
-    far = { w, h, row, size, to, waiting, free: [0, 1, 2].map(() => device.createBuffer({ size: row * size[1], usage: U.COPY_DST | U.MAP_READ })), texture: device.createTexture({ size, format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }) }
+    const w = Math.round(h * canvas.width / canvas.height / 2) * 2, row = align(w, 256), size = [w, h * 2]
+    far = { w, h, row, size, to, sent: 0, waiting, free: [0, 1, 2].map(() => device.createBuffer({ size: row * size[1], usage: U.COPY_DST | U.MAP_READ })), texture: device.createTexture({ size, format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }) }
   }
   function sendPicture(s) {
-    const f = far; if (!f || !f.free.length || Atomics.load(f.waiting, 0) > 2) return null // the encoder is behind: this one is left out
-    const buffer = f.free.pop(), timestamp = performance.now() * 1000
+    const f = far; if (f && performance.now() - f.sent < 14) return null // no more than sixty a second
+    if (!f || !f.free.length || Atomics.load(f.waiting, 0) > 2) return null // the encoder is behind: this one is left out
+    f.sent = performance.now(); const buffer = f.free.pop(), timestamp = performance.now() * 1000
     through('video', surfaceView(s, '2d', untyped(s.format)), false, f.texture.createView(), 'r8unorm', [0, 0, f.w, f.h])
     commands().copyTextureToBuffer({ texture: f.texture }, { buffer, bytesPerRow: f.row }, f.size)
     return () => buffer.mapAsync(GPUMapMode.READ).then(() => {

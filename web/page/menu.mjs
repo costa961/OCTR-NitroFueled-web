@@ -1,10 +1,10 @@
-// The menu before the game starts, and the dialogs it shares with the game (F2).
+// The menu before the game starts, and the dialogs it shares with the game (F9).
 import { choose } from './choose.mjs'
 import { controls } from './controls.mjs'
 import { take, bring } from './saves.mjs'
 import { here, forget, download as fetchGame } from './kept.mjs'
 import { QUALITY } from './stream.mjs'
-import { load, save, languages, language, PICTURES } from './settings.mjs'
+import { load, save, languages, language, PICTURES, SHAPES } from './settings.mjs'
 const $ = (id) => document.getElementById(id), LOG = 'ctr-log'
 const NAMES = { 720: '720p (slow graphics cards)', 900: '900p', 1080: '1080p (the game\'s own)', 1440: '1440p', 1620: '1620p' }
 
@@ -50,9 +50,9 @@ export function menu({ made, served, sizes, times, addons, server, mods, live })
   const mine = controls((s) => live.input?.change(s))
   bind('volume', 'volume'); bind('counter-on', 'counter'); const now = [bind('volume-now', 'volume', (s) => live.game?.volume(s.volume / 100)), bind('counter-now', 'counter', (s) => { $('counter').hidden = !s.counter })]
   $('language').append(...languages(made?.title).map(([c, name]) => new Option(name, c))); const speak = $('language'); speak.value = language(load().language, made?.title); speak.onchange = () => save({ language: speak.value })
-  $('picture').append(...Object.keys(PICTURES).map((p) => new Option(NAMES[p], p))); $('quality').append(...Object.entries(QUALITY).map(([k, q]) => new Option(q[2], k)))
-  for (const [id, key] of [['full', 'full'], ['intros', 'intros'], ['picture', 'picture'], ['rate', 'rate'], ['blur', 'blur'], ['event', 'event'], ['unlock', 'unlock'], ['quality', 'quality'], ['name', 'name']]) bind(id, key)
-  for (const [id, have] of [['picture', can.picture], ['blur', can.blur], ['event', can.event], ['unlock', can.unlock]]) if (!have) { $(id).disabled = true; $(id).parentElement.title = 'This copy of the game was made without it: run web/build.py again' }
+  $('picture').append(...Object.keys(PICTURES).map((p) => new Option(NAMES[p], p))); $('shape').append(...Object.keys(SHAPES).map((p) => new Option(p === 'auto' ? 'My screen\'s' : p, p))); $('quality').append(...Object.entries(QUALITY).map(([k, q]) => new Option(q[2], k)))
+  for (const [id, key] of [['full', 'full'], ['intros', 'intros'], ['picture', 'picture'], ['shape', 'shape'], ['rate', 'rate'], ['blur', 'blur'], ['event', 'event'], ['unlock', 'unlock'], ['quality', 'quality'], ['name', 'name']]) bind(id, key)
+  for (const [id, have] of [['picture', can.picture], ['shape', can.picture?.includes(3)], ['blur', can.blur], ['event', can.event], ['unlock', can.unlock]]) if (!have) { $(id).disabled = true; $(id).parentElement.title = 'This copy of the game was made without it: run web/build.py again' }
   $('net-row').hidden = !server || mods?.online === false
   if (mods) { $('mods').hidden = false; $('mods').textContent = `Mods: ${mods.names.join(', ')}.${server && !mods.online ? ' One of them is for playing alone: the game\'s online mode is off.' : ''}` }
   if (server) {
@@ -68,7 +68,9 @@ export function menu({ made, served, sizes, times, addons, server, mods, live })
   $('save-in').onclick = () => $('save-file').click()
   $('save-file').onchange = async () => { const f = $('save-file').files[0]; $('save-file').value = ''; if (!f || !confirm('Bring in the saves of this file? Those of the same name in this browser are replaced.')) return; try { say(`${await bring(f)} files brought in.`) } catch (e) { say(`The saves could not be brought in: ${e.message}`) } }
   const lines = []; let writing = 0; const last = (() => { try { return localStorage.getItem(LOG) } catch { return null } })()
-  $('report').hidden = !last; $('report').onclick = () => download(new Blob([last], { type: 'text/plain' }), 'ctr-messages.txt')
+  const head = `${new Date().toISOString()} ${navigator.userAgent}\n${location.origin}\n\n`, told = () => head + lines.join('\n')
+  const write = () => { clearTimeout(writing); writing = 0; if (lines.length) try { localStorage.setItem(LOG, told()) } catch { /* not kept */ } }; addEventListener('pagehide', write)
+  $('logs').onclick = $('logs-now').onclick = () => download(new Blob([`===== the last time =====\n${last ?? '(nothing kept)'}\n\n===== this time =====\n${told()}\n`], { type: 'text/plain' }), `ctr-logs-${new Date().toISOString().slice(0, 16).replace(':', '')}.txt`)
   const far = served && times && made ? remote(sizes, times, say) : null
   const chosen = new Promise((done) => {
     const play = $('play'), online = $('online'); let get = async () => ({ addons }), bad = !made
@@ -85,5 +87,5 @@ export function menu({ made, served, sizes, times, addons, server, mods, live })
     missing().then((no) => { if (no.length) { bad = true; ready(false); $('pick').hidden = true; $('problem').hidden = false; $('problem').textContent = `This browser cannot run the game. It lacks: ${no.join(', ')}. Use an up-to-date Chrome or Edge.` } })
   })
   return { chosen, options: () => { now.forEach((f) => f()); $('options').showModal() },
-    keep: (line) => { lines.push(line); if (lines.length > 4000) lines.splice(0, 1000); clearTimeout(writing); writing = setTimeout(() => { try { localStorage.setItem(LOG, lines.join('\n')) } catch { /* not kept */ } }, 500) } }
+    keep: (line) => { lines.push(line); if (lines.length > 4000) lines.splice(200, 1000); writing ||= setTimeout(write, 500) } }
 }

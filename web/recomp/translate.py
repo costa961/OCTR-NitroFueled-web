@@ -59,6 +59,8 @@ class Unsupported(Exception):
 class Function:
     """insns: the reachable instructions, by address. known: addresses that have a translation of their own."""
 
+    after = {}  # address of an instruction -> C that runs after it (options.py)
+
     def __init__(self, start, insns, tables=(), known=frozenset()):
         self.start, self.insns, self.tables, self.known = start, insns, list(tables), known
         self.own = {i.address for i in insns}
@@ -680,6 +682,8 @@ class Function:
             last = i.mnemonic in ('ret', 'jmp', 'ud2', 'hlt', 'int3', 'int')
             following = None if last else i.address + i.size
             nodes.append([i.address, text, [int(t, 16) for t in GOTO.findall(text)]])
+            if i.address in self.after:
+                nodes.append([None, self.after[i.address], []])
         if following is not None:
             # after a call that does not return, or on into the next function
             nodes.append(self.bridge(following))
@@ -987,6 +991,7 @@ class Linked(Program):
             if out[at:at + len(old) // 2].hex() == old:
                 out[at:at + len(new) // 2] = bytes.fromhex(new)
         self.options, mods = options.load(folder)
+        self.after = options.after_of(folder)
         self.sites = sorted(at for values in self.options.values() for lines in values.values() for at, _ in lines)
         for at, data in mods:
             out[at:at + len(data)] = data
@@ -1095,11 +1100,14 @@ def _changed(f, code):
         _program.image = bytes(changed)
         try:
             g = _program.function(f.start, _known)
+            g.after = {at: _program.after[at] for at, data in lines if not data}
         finally:
             _program.image = image
         text = g.c().replace(f'void F_{f.start:x}(', f'static void F_{f.start:x}_{value}(', 1)
         for number, k in options.NUMBERS.items():
             text = re.sub(rf'\bU?INT64_C\((?:{number}|{number:#x})\)|\b(?:{number}|{number:#x})(?:[uUlL]+\b|\b)', f'((uint64_t)settings[{k}])', text)
+        for place, k in options.PLACES.items():
+            text = text.replace(f'UINT64_C({IMAGE + place:#x})', f'((uint64_t)&settings[{k}])')
         code.insert(-1, text)
         pick += f'if(settings[{options.FIELDS[field]}]=={value}){{F_{f.start:x}_{value}(c);return;}}'
         yield g
@@ -1127,7 +1135,7 @@ def _emit(job):
             code.append(f'void F_{a:x}(Ctx*c){{trap(c,UINT64_C({IMAGE + a:#x}));}}\n')
             info.append((a, 0, 0, False, False, False, [], False))
     declared = ''.join(f'void F_{a:x}(Ctx*);' for a in sorted(used | set(starts)))
-    _write(pathlib.Path(path), '#include "x64rt.h"\n' + declared + '\n' + ''.join(code))
+    _write(pathlib.Path(path), '#include "x64rt.h"\n' + ('#include "shape.h"\n' if any('wider(' in t or 'over_racer(' in t for t in code) else '') + declared + '\n' + ''.join(code))
     return info, missing
 
 

@@ -13,6 +13,8 @@ const ALSO = { Space: 'cross', Enter: 'cross', Backspace: 'circle' } // unless t
 export const keysOf = (changed = {}) => { const all = { ...ALSO }; for (const [name, , key] of ACTIONS) { const k = changed[name] ?? key; if (k) all[k] = name } return all }
 export const buttonsOf = (changed = {}) => { const all = []; for (const [name, , , button] of ACTIONS) if (button !== null) all[changed[name] ?? button] = name; all[17] ??= 'touchpad'; return all }
 export const typing = (e) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || !!document.querySelector('dialog[open]')
+/** full screen on or off; Esc stays a key of the game there (held down, it leaves) */
+export const fullscreen = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape'])).catch(() => {}) }
 
 /** the keyboard and the gamepads of this computer: keyboard() and pad(gamepad) add to a state {buttons, sticks, triggers} */
 export function devices({ keys, pads } = {}) {

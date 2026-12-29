@@ -20,14 +20,15 @@
   <div class="row"><button id="controls-open" class="other">Controls</button><button id="graphics-open" class="other">Graphics</button><button id="extras-open" class="other">Extras</button></div>
   <div class="row"><button id="save-out" class="other" title="Your saves, from this browser, into a .zip file">Export saves</button><button id="save-in" class="other" title="Saves from a .zip file into this browser">Import saves</button><input type="file" id="save-file" accept=".zip,application/zip" hidden></div>
   <p id="said" hidden></p>
-  <p class="note">A controller, or the keyboard (see Controls) · F: full screen · F2: options while you play</p>
-  <button id="report" class="link">Download the messages of the last game</button>
+  <p class="note">A controller, or the keyboard (see Controls) · Double click or F: full screen · F9: options while you play</p>
+  <button id="logs" class="link" title="What the game said the last time and this time, to report a problem">Download logs</button>
 </div></div>
 <dialog id="graphics"><h2>Graphics</h2>
   <label class="setting">Resolution <select id="picture"></select></label>
-  <label class="setting">Frame rate <select id="rate"><option value="60">60</option><option value="30">30 (as on the console)</option></select></label>
+  <label class="setting">Screen shape <select id="shape"></select></label>
+  <label class="setting">Frame rate <select id="rate"><option value="30">30 (as on the console)</option><option value="60">60</option><option value="0">Unlocked</option></select></label>
   <label class="switch">Motion blur <input type="checkbox" role="switch" id="blur"></label>
-  <p class="note">1080p is what the game draws on a PS4. A lower resolution helps a slow graphics card; a higher one is sharper and asks much more of it.</p>
+  <p class="note">1080p is what the game draws on a PS4. A lower resolution helps a slow graphics card; a higher one is sharper and asks much more of it. The shape follows your screen: a squarer or wider one shows more of the track. Unlocked draws as many frames as the computer can.</p>
   <div class="bar"><button class="done">Done</button></div></dialog>
 <dialog id="extras"><h2>Extras</h2>
   <label class="setting">Season event <select id="event"><option value="0">None</option><option value="1">Spooky: ghosts from the crates</option><option value="2">Golden Wumpa fruit from the crates</option></select></label>
@@ -46,8 +47,9 @@
   <label class="setting">Volume <input type="range" id="volume-now" min="0" max="100" step="5"></label>
   <label class="switch">Frame rate counter <input type="checkbox" role="switch" id="counter-now"></label>
   <div class="row"><button id="controls-now" class="other">Controls</button><button id="session-now" class="other">Online session</button></div>
+  <button id="logs-now" class="link">Download logs</button>
   <div class="bar"><button id="menu" class="other">Leave the game</button><button class="done">Go on playing</button></div></dialog>
 <dialog id="ask"><form method="dialog"><label for="words"></label><input id="words" autocomplete="off" spellcheck="false"><button value="ok">OK</button><button value="" type="button" class="other">Cancel</button><small>Enter: OK. Esc: cancel. On a controller: the button at the bottom, the one on the right.</small></form></dialog>
-<div id="help" hidden><b id="wait">Getting ready: this takes a few seconds.<span id="came"></span><br></b><span id="keys"></span><br>Players 2 to 4: connect more controllers, or <kbd>K</kbd> to make the keyboard a player of its own<br><kbd>F</kbd> full screen &nbsp;<kbd>F2</kbd> options &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
+<div id="help" hidden><b id="wait">Getting ready: this takes a few seconds.<span id="came"></span><br></b><span id="keys"></span><br>Players 2 to 4: connect more controllers, or <kbd>K</kbd> to make the keyboard a player of its own<br>Double click or <kbd>F</kbd> full screen &nbsp;<kbd>F9</kbd> options &nbsp;<kbd>H</kbd> this help &nbsp;<kbd>L</kbd> messages</div>
 <div id="log">Starting…</div><div id="notice" role="status" hidden></div><div id="counter" hidden></div><div id="panel" hidden></div>
 <script type="module" src="main.mjs"></script>
