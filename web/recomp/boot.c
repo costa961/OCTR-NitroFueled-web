@@ -18,6 +18,7 @@ HOST(log) void host_log(const char *f,uint64_t a,uint64_t b,uint64_t c,uint64_t 
 HOST(stop) _Noreturn void host_stop(const char *f,uint64_t a,uint64_t b,uint64_t c,uint64_t d);
 HOST(spawn) void host_spawn(uint64_t thread);
 HOST(leave) _Noreturn void host_leave(void);  /* unwinds the thread, by throwing */
+HOST(pause) void host_pause(void);            /* a moment, without giving the processor away */
 HOST(now) double host_now(int real);          /* nanoseconds */
 HOST(open) int host_open(const char *path,int flags,int mode);
 HOST(close) int host_close(int fd);
@@ -43,7 +44,33 @@ HOST(random) void host_random(uint64_t at,uint64_t n);
 /* ---- waiting ---- */
 static uint64_t now(void){return (uint64_t)host_now(0);}
 static void wake(uint32_t *a,int n){__builtin_wasm_memory_atomic_notify((int*)a,n<0?UINT32_MAX:(uint32_t)n);}
-static int sleep_on(uint32_t *a,uint32_t v,int64_t ns){return __builtin_wasm_memory_atomic_wait32((int*)a,(int)v,ns);}
+static int wait_raw(uint32_t *a,uint32_t v,int64_t ns){return __builtin_wasm_memory_atomic_wait32((int*)a,(int)v,ns);}
+/* On Windows the browser may end a wait only when the system's clock ticks, every 15.6 ms: 0.2 ms asked for, 15 slept. So one
+ * thread watches the time for all: who sleeps until a moment leaves it here, and is woken then. The clock sleeps too while the
+ * next moment is further than such a tick, and watches without sleeping for the rest. */
+static struct { uint32_t used,bell; uint64_t due; uint32_t *at; } alarms[128];
+static uint32_t alarms_top,clock_on,clock_kick,clock_asleep;
+static void clock_main(void){
+    static uint32_t never;uint64_t slack=2000000,t=now();for(int i=0;i<4;++i)wait_raw(&never,0,1000000);if(now()-t>10000000)slack=18000000;
+    LOG("clock: a wait of 1 ms takes %d us",(now()-t)/4000);__atomic_store_n(&clock_on,1,5);
+    for(;;){uint32_t k=__atomic_load_n(&clock_kick,5),n=__atomic_load_n(&alarms_top,5);uint64_t next=~UINT64_C(0);t=now();
+        for(uint32_t i=0;i<n;++i){uint64_t due=__atomic_load_n(&alarms[i].due,5);if(due&&due<=t)wake(__atomic_load_n(&alarms[i].at,5),-1);if(due&&due<next)next=due;}
+        if(next<=t+slack){host_pause();continue;}
+        int64_t ns=next==~UINT64_C(0)?-1:(int64_t)(next-slack-t);__atomic_store_n(&clock_asleep,1,5);
+        if(wait_raw(&clock_kick,k,ns)==2){uint64_t late=now()-t-(uint64_t)ns+1000000;if(late>slack)slack=late<18000000?late:18000000;}
+        __atomic_store_n(&clock_asleep,0,5);}}
+/* until *a is no longer v and somebody says so (0, or 1 if it was not from the start), or ns are over (2; -1: never). No a: only the time */
+static int sleep_on(uint32_t *a,uint32_t v,int64_t ns){
+    static uint32_t never;int r;
+    if(ns<0){do r=wait_raw(a,v,-1);while(!r&&__atomic_load_n(a,5)==v);return r;}      /* the clock woke somebody else here */
+    uint32_t k=0;if(__atomic_load_n(&clock_on,5))for(uint32_t z=0;k<128&&!__atomic_compare_exchange_n(&alarms[k].used,&z,1,0,5,5);++k)z=0;else k=128;
+    if(k==128)return wait_raw(a?a:&never,a?v:0,ns);
+    uint32_t top=__atomic_load_n(&alarms_top,5);while(top<=k&&!__atomic_compare_exchange_n(&alarms_top,&top,k+1,0,5,5)){}
+    if(!a){a=&alarms[k].bell;v=0;}uint64_t t=now(),end=t+(uint64_t)ns;
+    __atomic_store_n(&alarms[k].at,a,5);__atomic_store_n(&alarms[k].due,end,5);__atomic_add_fetch(&clock_kick,1,5);if(__atomic_load_n(&clock_asleep,5))wake(&clock_kick,1);
+    for(r=2;t<end;t=now()){r=wait_raw(a,v,(int64_t)(end-t));if(r==1||__atomic_load_n(a,5)!=v)break;r=2;}
+    if(r==2&&__atomic_load_n(a,5)!=v)r=0;
+    __atomic_store_n(&alarms[k].due,0,5);__atomic_store_n(&alarms[k].used,0,5);return r;}
 __attribute__((no_builtin)) size_t strlen(const char *s){size_t n=0;while(s[n])++n;return n;}
 typedef struct { uint32_t v; } Lock;
 static void lock(Lock *l){uint32_t z=0;if(__atomic_compare_exchange_n(&l->v,&z,1,0,5,5))return;
@@ -120,7 +147,7 @@ static void ending(Thread *t){
         if(v&&keys[i].used&&keys[i].destructor){t->keys[i]=0;callback(c,keys[i].destructor,v,0);}}
 }
 static void gpu_main(void);
-EXPORT(thread_run) void thread_run(Thread *t){__atomic_store_n(&t->started,1,5);if(t->entry==1)gpu_main();else t->result=call(&t->ctx,t->entry,t->argument,0,0);}
+EXPORT(thread_run) void thread_run(Thread *t){__atomic_store_n(&t->started,1,5);if(t->entry==1)gpu_main();else if(t->entry==2)clock_main();else t->result=call(&t->ctx,t->entry,t->argument,0,0);}
 EXPORT(thread_end) uint64_t thread_end(Thread *t){ending(t);LOG("thread %d '%s' ended",t->id,t->name);
     __atomic_store_n(&t->done,1,5);wake(&t->done,-1);return (uint64_t)&t->gone;}
 EXPORT(thread_stack) uint64_t thread_stack(Thread *t){return t->host_stack;}
@@ -147,7 +174,7 @@ F(thread_detach){Thread *t=(Thread*)P(A0);if(!t)return ERR(3);if(t->attr.detache
 F(thread_exit){self(c)->result=A0;host_leave();}
 F(thread_self){return (uint64_t)self(c);}
 F(thread_equal){return A0==A1;}
-F(thread_yield){(void)c;static uint32_t never;sleep_on(&never,0,1000);return 0;}
+F(thread_yield){(void)c;sleep_on(0,0,50000);return 0;}
 F(thread_get_prio){if(!A0)return ERR(3);if(!A1)return ERR(22);D(A1)=((Thread*)P(A0))->attr.prio;return 0;}
 F(thread_set_prio){if(!A0)return ERR(3);((Thread*)P(A0))->attr.prio=A1;return 0;}
 F(thread_set_affinity){if(!A0)return ERR(3);((Thread*)P(A0))->attr.affinity=A1;return 0;}
@@ -314,7 +341,7 @@ F(day_get){if(A0)put_time(A0,1,1000);return 0;}
 static uint64_t started_at;
 F(process_time){(void)c;return (now()-started_at)/1000;}
 F(tsc_read){(void)c;return now();} F(tsc_frequency){(void)c;return 1000000000;}
-static void nap(uint64_t ns){static uint32_t never;sleep_on(&never,0,(int64_t)ns);}
+static void nap(uint64_t ns){sleep_on(0,0,(int64_t)ns);}
 F(usleep_){nap((uint32_t)A0*UINT64_C(1000));return 0;}
 F(nanosleep_){if(!A0)return fail(c,22);nap(Q(A0)*1000000000+Q(A0+8));if(A1){Q(A1)=0;Q(A1+8)=0;}return 0;}
 F(to_local){if(!A1)return ERR(22);Q(A1)=A0;if(A2)Q(A2)=0;if(A3)D(A3)=0;return 0;}   /* the clock is kept in UTC */
@@ -443,7 +470,7 @@ EXPORT(init) Thread *init(void){
     Attr a={0x41545452,0,1,700,0,8<<20,0,0x7f,0};Thread *t=new_thread(&a,(uint64_t)"main");return t;
 }
 EXPORT(main_run) void main_run(Thread *t){
-    Ctx *c=&t->ctx;t->started=1;
+    Ctx *c=&t->ctx;t->started=1;Thread *k=new_thread(0,(uint64_t)"clock");k->entry=2;host_spawn((uint64_t)k);
     for(int m=0;m<NMODULES;++m){LOG("starting module %d",m);uint64_t r=call(c,IMAGE+MODULES[m][2],0,0,0);if((uint32_t)r)STOP("module %d failed to start: %x",m,r);}
     LOG("entering the program");
     uint64_t *p=halloc(32);p[0]=1;p[1]=(uint64_t)"/app0/eboot.bin";

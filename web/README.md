@@ -108,7 +108,8 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
 - In the game's online mode: voices, and the native port's own playlists and ranking.
 - What the native port itself adds to the game while it runs (more race modes, replays, the free camera).
-- Something new on the screen may cause a short pause the first time, while the browser prepares it.
+- Something new on the screen may appear a moment late, or cause a short pause, the first time, while the browser prepares it.
+- The game keeps one processor core busy just to watch the time: on Windows the browser's own short waits last up to 15 ms.
 
 ## How it is made
 

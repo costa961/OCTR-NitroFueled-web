@@ -20,10 +20,14 @@ static void fence(uint64_t at,uint32_t select,uint64_t value){
 static int holds(uint32_t v,uint32_t function,uint32_t ref){
     switch(function){case 0:return 1;case 1:return v<ref;case 2:return v<=ref;case 3:return v==ref;case 4:return v!=ref;case 5:return v>=ref;case 6:return v>ref;}
     STOP("GPU: wait function %d",function);}
-static void ask_flip(void){                    /* the packet of sceGnmSubmitAndFlipCommandBuffers: at the next refresh */
+/* The packet of sceGnmSubmitAndFlipCommandBuffers. The console waits for the next refresh, so a picture that is a millisecond late
+ * costs a whole one more. Here each is due one refresh after the one before was: a late one is shown at once and the next makes up
+ * for it; after more than a refresh of delay the count starts again. The browser has a refresh of its own anyway. */
+static void ask_flip(void){static uint64_t next;
     if(flips_in==flips_out)STOP("GPU: a flip nobody asked for");
     flip.buffer=flips_asked[flips_out&63].buffer;flip.arg=flips_asked[flips_out&63].arg;__atomic_add_fetch(&flips_out,1,5);
-    uint32_t n=settings[1];flip.due=n?started_at+(vblanks()/n+1)*n*REFRESH:now();flip.pending=1;}   /* 0: as soon as it is drawn */
+    uint64_t t=now(),n=settings[1]*REFRESH;if(next+n<t||!n)next=t;   /* 0: as soon as it is drawn */
+    flip.due=next;next+=n;flip.pending=1;}
 static uint32_t flips_waiting(void){return flips_in-flips_out+flip.pending;}
 static void show(void){
     if(video.current>=0)__atomic_store_n(&video.labels[video.current],0,5);

@@ -13,6 +13,7 @@ self.onmessage = async ({ data: { memory, module, thread, sab, origin } }) => {
     stop: (f, ...a) => { throw new Stop(format(f, a)) },
     spawn: (t) => postMessage({ spawn: t }),
     leave: () => { throw new Leave() },
+    pause: () => { for (let i = 0; i < 20; ++i) Atomics.pause?.() },
     now: (wall) => (performance.timeOrigin + performance.now() - (wall ? 0 : origin)) * 1e6,
     random: (p, n) => { const b = crypto.getRandomValues(new Uint8Array(Number(n))); new Uint8Array(memory.buffer).set(b, Number(p)) },
     open: (p, flags, mode) => Number(files('open', p, flags, mode)),

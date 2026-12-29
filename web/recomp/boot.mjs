@@ -55,6 +55,7 @@ if (isMainThread) {
     stop: (f, ...a) => { throw new Stop(format(f, a)) },
     spawn: (t) => parentPort.postMessage({ spawn: t }),
     leave: () => { throw new Leave() },
+    pause: () => { for (let i = 0; i < 20; ++i) Atomics.pause?.() },
     now: (wall) => (performance.timeOrigin + performance.now() - (wall ? 0 : origin)) * 1e6,
     random: (p, n) => { const b = Buffer.alloc(Number(n)); randomFillSync(b); at(p, n).set(b) },
     open: (p, flags, mode) => attempt(() => {

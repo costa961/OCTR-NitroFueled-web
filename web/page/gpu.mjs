@@ -494,13 +494,17 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
       const about = { vs: vs.name, ps: ps?.name, vk, pk, kinds: input.kinds, buffers, colors: Array.from(colors, (s) => s?.format ?? null), depth: useDepth?.format, blend, mask, setup: setup & 0x1807,
         bias: bias ? [rasterLow, rasterHigh] : 0, dctl: dctl & 0x7007f7, masks: masks & 0xffff00, sops, topology, strip: topology.endsWith('strip') && indexed ? (isize === 2 ? 'uint16' : 'uint32') : undefined, readOnly, expand, ...(back && { back }) }
       const key = JSON.stringify(about)
-      if (!pipelines.has(key)) { pipelines.set(key, making(key, about)); count.pipelines = (count.pipelines ?? 0) + 1; fresh.push(about) } // made on the side: this draw is tried again when it is ready
+      if (!pipelines.has(key)) { const p = making(key, about); ++urgent; p.then(() => { --urgent }); pipelines.set(key, p); count.pipelines = (count.pipelines ?? 0) + 1; fresh.push(about) } // made on the side: this draw is tried again when it is ready
       made = { key, expand, pipeline: null, vl: expand ? expansion(expand, vs).layout : groupLayout(vs, vk, 'vs'), pl: ps ? groupLayout(ps, pk, 'ps') : null }
       makings.set(quick.join(), made)
     }
     if (ahead) return
     const pipeline = made.pipeline ?? pipelines.get(made.key)
-    if (pipeline instanceof Promise) throw new Later(pipeline)
+    if (pipeline instanceof Promise) {
+      // one thing of the scene appears some pictures later, rather than all of them stopping; not what is drawn only now and then
+      if (useDepth && dctl >>> 1 & 1 && [useDepth, ...colors].every((s) => !s || s.steady > 30)) { passTargets = null; count.later = (count.later ?? 0) + 1; return }
+      throw new Later(pipeline)
+    }
     made.pipeline = pipeline
     if (pipeline === BROKEN) return
     // a target that is also read: the draw reads what it held before (a copy)
@@ -571,8 +575,8 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
       count.passes = (count.passes ?? 0) + 1
     }
     passTargets = null
-    for (const s of colors) if (s) s.drawn = true
-    if (useDepth) useDepth.drawn = true
+    for (const s of colors) if (s) { s.drawn = true; seenIn(s) }
+    if (useDepth) { useDepth.drawn = true; seenIn(useDepth) }
     const group = (st, l) => {
       const n = st.found.length, m = st.plan.samplers.length, chosen = []
       for (let i = 0; i < m; ++i) chosen.push(sampler(u32, st.samplers + 4 * i, st.e.samplers[st.plan.samplers[i]], l.near[st.plan.samplers[i]]))
@@ -605,6 +609,8 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     if (indexed) { pass.setIndexBuffer(ibuf, format, ioffset); pass.drawIndexed(count_, 1, first) } else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : n)
     count.draws = (count.draws ?? 0) + 1
   }
+  /** steady: for how many pictures in a row a surface has been drawn to */
+  const seenIn = (s) => { if (s.last !== frame) { s.steady = s.last === frame - 1 ? s.steady + 1 : 0; s.last = frame } }
   let viewCount = 0
   const viewId = (v) => (v.number ??= ++viewCount)
 
@@ -676,7 +682,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
   /* pictures the card has yet to finish: with more than two the program waits, or what the player presses would show later and later */
   let unfinished = 0, caughtUp = null
   const paced = async () => { while (unfinished > 2) await new Promise((r) => { caughtUp = r }); caughtUp = null }
-  let shown = 0, last = performance.now(), before = last, longest = 0, behind = 0, late = 0, wantPicture = null
+  let shown = 0, last = performance.now(), before = last, longest = 0, behind = 0, late = 0, uneven = 0, wantPicture = null
   function flip(k) {
     const base = u32[k + 2] + u32[k + 3] * 2 ** 32, s = surfaces.get(base)
     endPass()
@@ -691,8 +697,8 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     const now = performance.now(); ++unfinished; queue.onSubmittedWorkDone().then(() => { behind = Math.max(behind, performance.now() - now); --unfinished; caughtUp?.() })
     if (picture) picture.buffer.mapAsync(GPUMapMode.READ).then(() => picture.done(picture.w, picture.h, picture.row, new Uint8Array(picture.buffer.getMappedRange()).slice()))
     if (frame % 128 === 0) evict()
-    const t = performance.now(); longest = Math.max(longest, t - before); if (t - before > 34) ++late; before = t
-    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, the longest ${longest.toFixed(0)} ms, the card ${behind.toFixed(0)} ms behind, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; behind = 0; late = 0; for (const k of ['waited', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
+    const t = performance.now(); longest = Math.max(longest, t - before); if (t - before > 34) ++late; if (t - before > 21) ++uneven; before = t
+    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, ${uneven} over 21 ms, the longest ${longest.toFixed(0)} ms, the card ${behind.toFixed(0)} ms behind, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; behind = 0; late = 0; uneven = 0; for (const k of ['waited', 'later', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
   }
 
   /* ---- the queue ---- */
