@@ -2,7 +2,7 @@
 
 python web/tests/test_sessions.py
 """
-import http.client, json, pathlib, sys, tempfile, threading, time
+import base64, hmac, http.client, json, os, pathlib, sys, tempfile, threading, time
 
 WEB = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WEB))
@@ -69,6 +69,14 @@ def main():
     # a session
     _, host = ask(owner, 'POST', '/stream/host', {'name': '  An<b>a \u00e8 '})
     check('a code', len(host['code']) == 8)
+    check('where to meet', host['iceServers'] == sessions.STUN)
+    os.environ.update(CTR_TURN='relay.example:3478', CTR_TURN_SECRET='north')
+    direct, relay = sessions.ice_servers('x')
+    until = int(relay['username'].split(':')[0]) - time.time()
+    check('a relay\'s password', 40000 < until <= 43200 and direct['urls'] == 'stun:relay.example:3478' and
+          relay['credential'] == base64.b64encode(hmac.new(b'north', relay['username'].encode(), 'sha1').digest()).decode())
+    check('not for who has no session', b'credential' not in json.dumps(ask(guest, 'POST', '/stream/join', {'code': 'AAAAAAAA'})[1]).encode() and ask(guest, 'GET', '/stream/config')[0] == 404)
+    del os.environ['CTR_TURN'], os.environ['CTR_TURN_SECRET']
     check('a wrong code', 'refused' in ask(guest, 'POST', '/stream/join', {'code': 'AAAAAAAA', 'name': 'x'})[1])
     check('no code', 'refused' in ask(guest, 'POST', '/stream/join', {'name': 'x'})[1])
     found = []

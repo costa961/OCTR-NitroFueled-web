@@ -1,7 +1,7 @@
 // What the player chose, remembered by this browser, and the numbers the program reads before it starts
 // (web/recomp/boot_services.h, settings[]; web/recomp/options.py says what each does).
 const KEY = 'ctr-settings'
-const DEFAULTS = { language: 'auto', rate: 60, counter: false, full: false, intros: false, volume: 100, picture: '1080', blur: true, unlock: false, event: 0, keys: {}, pads: {}, name: '', quality: '720' }
+const DEFAULTS = { language: 'auto', rate: 60, counter: false, full: false, intros: false, volume: 100, picture: '1080', blur: true, unlock: false, event: 0, keys: {}, pads: {}, name: '', net: false, nick: '', quality: '720' }
 export function load() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return { ...DEFAULTS } } }
 export function save(changes) { const all = { ...load(), ...changes }; try { localStorage.setItem(KEY, JSON.stringify(all)) } catch { /* not kept */ } return all }
 

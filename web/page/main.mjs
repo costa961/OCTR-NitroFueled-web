@@ -27,15 +27,24 @@ function help() {
 async function run() {
   // the local server's copy of the game, when it was given one; or a folder chosen here
   const json = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null), test = q.has('test')
-  const [list, made, addons, times] = await Promise.all([json('/list'), json('/out/boot/made_from.json'), json('/addons'), json('/times')]), served = Object.keys(list ?? {}).length > 0
+  const [list, made, addons, times, server, mods] = await Promise.all([json('/list'), json('/out/boot/made_from.json'), json('/addons'), json('/times'), json('/online'), json('/mods')]), served = Object.keys(list ?? {}).length > 0
   if (test && q.has('set')) save(JSON.parse(q.get('set')))
-  box.hidden = true; const m = menu({ made, served, sizes: list, times, addons: addons ?? [], live }); keep = m.keep
+  box.hidden = true; const m = menu({ made, served, sizes: list, times, addons: addons ?? [], server, mods, live }); keep = m.keep
   const { files, addons: owned, online, context } = served && test && !q.has('menu') ? (($('start').hidden = true), { addons: addons ?? [] }) : await m.chosen
   help(); $('help').hidden = false; box.hidden = !test; const s = load()
   const silent = (is) => { box.hidden = !is; log(is ? 'The game has not answered for half a minute. If it stays like this, reload the page: what the game had saved is kept.' : 'The game answers again.') }
   let before = 0, at = 0; $('counter').hidden = !s.counter
   const shown = (n) => { const t = performance.now(); if (at) $('counter').textContent = `${Math.round((n - before) * 1000 / (t - at))} FPS`; before = n; at = t }
-  const game = live.game = await start({ files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
+  // the game's own online mode: this browser is known by a word of its own, so that a page loaded anew takes its name back
+  const net = server && s.net && s.nick && mods?.online !== false ? { trusted: server.key, name: s.nick, key: s.word || save({ word: crypto.randomUUID() }).word } : null
+  let hiding = 0, accept = null
+  const notice = (text, seconds, yes) => {
+    const n = $('notice'), button = (name, does, kind) => { const b = document.createElement('button'); b.textContent = name; b.className = kind; b.onclick = () => { n.hidden = true; accept = null; does?.(); b.blur() }; return b }
+    n.replaceChildren(text); accept = yes; if (yes) n.append(button('Join (J)', yes, ''), button('Not now', null, 'other')); n.hidden = false; clearTimeout(hiding); hiding = setTimeout(() => { n.hidden = true; accept = null }, seconds * 1000)
+  }
+  const signed = (is) => { if (is !== true) notice(is, 15) }
+  const invited = (from) => notice(`${from.name} invites you to their race.`, 60, () => live.game.join(from))
+  const game = live.game = await start({ net, online: signed, invited, files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
   const pad = live.input = input(game.press, log, s), far = session({ live, log })
   // a controller does not always count as somebody being there: the screen stays on while this page is in view
   const awake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(() => log('page: the screen stays on')).catch((e) => log(`page: the screen may go off: ${e.message}`)) }
@@ -48,6 +57,7 @@ async function run() {
     if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape'])).catch(() => {})
     if (e.code === 'KeyH') { clearTimeout(hide); help(); $('help').hidden = !$('help').hidden }
     if (e.code === 'KeyK') pad.apart()
+    if (e.code === 'KeyJ' && accept) { const yes = accept; accept = null; $('notice').hidden = true; yes() }
     if (e.code === 'KeyL') box.hidden = !box.hidden
   })
   if (document.fullscreenElement) navigator.keyboard?.lock?.(['Escape']).catch(() => {})
@@ -57,7 +67,7 @@ async function run() {
   let n = 0, every = 0
   const shoot = async () => { const p = await game.picture(), c = new OffscreenCanvas(p.w, p.h), i = new ImageData(p.w, p.h); for (let y = 0; y < p.h; ++y) i.data.set(p.bytes.subarray(y * p.row, y * p.row + p.w * 4), y * p.w * 4); for (let k = 3; k < i.data.length; k += 4) i.data[k] = 255; c.getContext('2d').putImageData(i, 0, 0); await send(`frame${n++}.png`, await c.convertToBlob()) }
   // for a test driven from outside: go('cross right:900 _:500 cross') presses in turn (milliseconds), shoot() takes a picture
-  Object.assign(window, { shoot, memory: game.memory, pad, far, calls: () => [...new Int32Array(game.calls)].join(' '), lose: () => game.lose(), stop: () => game.stop('asked to stop'), apart: () => pad.apart(),
+  Object.assign(window, { shoot, accept: () => accept?.(), memory: game.memory, pad, far, calls: () => [...new Int32Array(game.calls)].join(' '), lose: () => game.lose(), stop: () => game.stop('asked to stop'), apart: () => pad.apart(),
     go: async (keys, player = 0) => { for (const k of keys.split(' ')) { const [name, ms] = k.split(':'); if (name !== '_') pad.hold(name.split('+').reduce((b, x) => b | BUTTONS[x], 0), +ms || 120, player); await new Promise((r) => setTimeout(r, (+ms || 120) + 180)) } log(`keys done: ${keys.slice(0, 60)}`) } })
   if (q.get('every') !== '0') every = setInterval(() => shoot().catch((e) => log(`picture: ${e}`)), (+q.get('every') || 5) * 1000)
   setTimeout(() => { clearInterval(every); game.stop('time is up') }, +q.get('test') * 1000)

@@ -43,9 +43,9 @@ function remote(sizes, times, say) {
   $('far-game').hidden = false; look(); return { stop }
 }
 
-/** made: what the program here was made from (made_from.json), or null; served: the server has the game; sizes, times: its files, when that server is far from here (else times is null); live: what runs now, to tell it of changes.
+/** made: what the program here was made from (made_from.json), or null; served: the server has the game; sizes, times: its files, when that server is far from here (else times is null); mods: { names, online } or null; live: what runs now, to tell it of changes.
  *  -> { chosen: a promise of { files, addons, online, context } once the user starts, options(): the dialog over the game, keep(line): for the messages, session } */
-export function menu({ made, served, sizes, times, addons, live }) {
+export function menu({ made, served, sizes, times, addons, server, mods, live }) {
   const start = $('start'), can = made?.options ?? {}; start.hidden = false
   const mine = controls((s) => live.input?.change(s))
   bind('volume', 'volume'); bind('counter-on', 'counter'); const now = [bind('volume-now', 'volume', (s) => live.game?.volume(s.volume / 100)), bind('counter-now', 'counter', (s) => { $('counter').hidden = !s.counter })]
@@ -53,6 +53,12 @@ export function menu({ made, served, sizes, times, addons, live }) {
   $('picture').append(...Object.keys(PICTURES).map((p) => new Option(NAMES[p], p))); $('quality').append(...Object.entries(QUALITY).map(([k, q]) => new Option(q[2], k)))
   for (const [id, key] of [['full', 'full'], ['intros', 'intros'], ['picture', 'picture'], ['rate', 'rate'], ['blur', 'blur'], ['event', 'event'], ['unlock', 'unlock'], ['quality', 'quality'], ['name', 'name']]) bind(id, key)
   for (const [id, have] of [['picture', can.picture], ['blur', can.blur], ['event', can.event], ['unlock', can.unlock]]) if (!have) { $(id).disabled = true; $(id).parentElement.title = 'This copy of the game was made without it: run web/build.py again' }
+  $('net-row').hidden = !server || mods?.online === false
+  if (mods) { $('mods').hidden = false; $('mods').textContent = `Mods: ${mods.names.join(', ')}.${server && !mods.online ? ' One of them is for playing alone: the game\'s online mode is off.' : ''}` }
+  if (server) {
+    const known = () => { const s = load(); $('nick').parentElement.hidden = !s.net; $('nick').setCustomValidity(/^[A-Za-z0-9_-]{3,16}$/.test(s.nick) ? '' : '3 to 16 letters, digits, _ or -') }
+    bind('net', 'net', known); bind('nick', 'nick', known); known()
+  }
   for (const id of ['graphics', 'extras']) $(`${id}-open`).onclick = () => $(id).showModal()
   for (const b of document.querySelectorAll('dialog .done')) b.onclick = () => b.closest('dialog').close()
   $('controls-open').onclick = $('controls-now').onclick = mine.open; $('session-now').onclick = () => $('session').showModal()
@@ -68,6 +74,7 @@ export function menu({ made, served, sizes, times, addons, live }) {
     const play = $('play'), online = $('online'); let get = async () => ({ addons }), bad = !made
     const ready = (is) => { play.hidden = online.hidden = bad || !is }
     const go = async (session) => {
+      if (!$('net-row').hidden && load().net && !$('nick').reportValidity()) return
       const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }), full = load().full ? document.documentElement.requestFullscreen().catch(() => {}) : null // both only while the page is being clicked
       play.disabled = online.disabled = true; const game = await get(); await far?.stop(); play.disabled = online.disabled = false; await full
       if (!game) { context.close(); return } start.hidden = true; done({ ...game, online: session, context })

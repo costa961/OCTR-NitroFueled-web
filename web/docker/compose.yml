@@ -20,12 +20,38 @@ services:
       CTR_URL: http://127.0.0.1:${CTR_PORT:-8080}/
       CTR_GUESTS_URL: ${CTR_FRIENDS_URL:-http://127.0.0.1:${CTR_FRIENDS_PORT:-8081}}
       CTR_ICE_SERVERS: ${CTR_ICE_SERVERS:-}
+      CTR_EXTRAS: ${CTR_EXTRAS:-}
+      CTR_GAME_SERVER: online
+      CTR_GAME_SERVER_KEY: /online/ctr_ps4.pub
+      CTR_NAMES: /names/players.json
+    networks: [default, online]
     volumes:
       - ${CTR_GAME:?set CTR_GAME in web/docker/.env to the folder of your game}:/game:ro
       - ${CTR_MODS:-./mods}:/mods:ro
       - made:/made
+      - online-key:/online:ro
+      - names:/names
     read_only: true
     tmpfs: ["/tmp:exec,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }
+  # the game's own online mode: the Pit Stop and races. It has no port and no way out: only the game's server reaches it
+  online:
+    build: ../online
+    image: ctr-online:local
+    pull_policy: build
+    restart: unless-stopped
+    init: true
+    environment:
+      RYUNET_HOST: 0.0.0.0
+      CTR_START_BALANCE: ${CTR_START_COINS:-10000}
+    networks: [online]
+    volumes:
+      - online:/data
+      - online-key:/data/public
+    read_only: true
+    tmpfs: ["/tmp"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging: { driver: local }
@@ -40,6 +66,11 @@ services:
     volumes: ["caddy:/data"]
     depends_on: [game]
     logging: { driver: local }
+networks:
+  online: { internal: true }
 volumes:
   made:
+  online:
+  online-key:
+  names:
   caddy:

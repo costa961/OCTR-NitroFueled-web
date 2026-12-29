@@ -23,7 +23,6 @@ function mail(key, on, lost) {
   const leave = () => navigator.sendBeacon(door('leave'), JSON.stringify({ key })); addEventListener('pagehide', leave)
   return { send: (data, to) => post('send', { key, to, data }).catch(() => {}), close: () => { if (open) { open = false; removeEventListener('pagehide', leave); leave() } } }
 }
-const servers = async () => { try { return (await (await fetch(door('config'))).json()).iceServers } catch { return [] } }
 
 /** stereo at music quality: a call's sound is mono */
 function stereo(sdp) {
@@ -47,7 +46,7 @@ async function numbers(pc, last, out) { // what the connection does, as a line o
 
 /** canvas: the game's; track(height): its picture as a video track, if there is a better way than capturing the canvas; sound: a MediaStream; pads: input.mjs's input(). -> { code, friends(): lines of text, count(), close() } */
 export async function host({ name, canvas, track, sound, quality, rate = 60, pads, log, changed = () => {} }) {
-  const [height, bits] = QUALITY[quality] ?? QUALITY[720], ice = await servers(), drawn = track?.(height), video = drawn ?? canvas.captureStream(rate).getVideoTracks()[0]
+  const [height, bits] = QUALITY[quality] ?? QUALITY[720], drawn = track?.(height), video = drawn ?? canvas.captureStream(rate).getVideoTracks()[0]
   if (!video) throw new Error('this browser cannot send the picture of the game')
   video.contentHint = 'motion'
   const me = await post('host', { name }); if (me.refused) { video.stop(); throw new Error(me.refused) }
@@ -60,7 +59,7 @@ export async function host({ name, canvas, track, sound, quality, rate = 60, pad
     try { await sender.setParameters(p) } catch (e) { log(`session: the picture's size was refused: ${e.message}`) }
   }
   async function welcome({ id, name }) {
-    const pc = new RTCPeerConnection({ iceServers: ice }), channel = pc.createDataChannel('pad', { ordered: false, maxRetransmits: 0 }), f = { name, pc, channel, player: 0, seen: 0, order: -1, text: 'connecting…', last: {}, ice: addresses(pc) }
+    const pc = new RTCPeerConnection({ iceServers: me.iceServers }), channel = pc.createDataChannel('pad', { ordered: false, maxRetransmits: 0 }), f = { name, pc, channel, player: 0, seen: 0, order: -1, text: 'connecting…', last: {}, ice: addresses(pc) }
     friends.set(id, f); channel.binaryType = 'arraybuffer'; log(`session: ${name} is coming in`); changed()
     prefer(pc.addTransceiver(video, { direction: 'sendonly' })); for (const t of sound.getAudioTracks()) pc.addTransceiver(t, { direction: 'sendonly' })
     channel.onopen = () => {
@@ -95,13 +94,13 @@ export async function host({ name, canvas, track, sound, quality, rate = 60, pad
 
 /** mine: input.mjs's devices(). say(text), stats(text). -> { close() } */
 export async function join({ code, name, video, mine, say, stats }) {
-  const ice = await servers(), me = await post('join', { code, name }); if (me.refused) throw new Error(me.refused)
+  const me = await post('join', { code, name }); if (me.refused) throw new Error(me.refused)
   let pc = null, channel = null, way = null, over = false; const last = {}; say(`Waiting for ${me.host}'s game…`)
   const box = mail(me.key, async (m) => {
     if (m.t === 'left') { over = true; pc?.close(); say(`${me.host} ended the session.`); return }
     if (m.t !== 'signal') return
     if (!m.data?.sdp) return way ? way.add(m.data?.candidate) : undefined
-    pc = new RTCPeerConnection({ iceServers: ice }); way = addresses(pc); const media = new MediaStream(); video.srcObject = media
+    pc = new RTCPeerConnection({ iceServers: me.iceServers }); way = addresses(pc); const media = new MediaStream(); video.srcObject = media
     pc.ontrack = ({ track, receiver }) => { media.addTrack(track); try { receiver.jitterBufferTarget = 0 } catch { /* the browser decides */ } video.play().catch(() => { video.muted = true; video.play(); say('Click the picture for the sound.') }) }
     pc.ondatachannel = (e) => { channel = e.channel; channel.binaryType = 'arraybuffer'; channel.onmessage = ({ data }) => { const { player } = JSON.parse(data); say(player > 1 ? `You are player ${player} in ${me.host}'s game.` : 'The game has four players already: you are watching.') } }
     pc.onicecandidate = ({ candidate }) => box.send({ candidate: candidate?.toJSON() ?? null })

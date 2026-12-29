@@ -4,13 +4,13 @@
 ctr.example.com {
 	redir /friends /friends/ 308
 	handle_path /friends/* {
-		reverse_proxy 127.0.0.1:8084
+		reverse_proxy 127.0.0.1:8087
 	}
 	handle {
 		basic_auth {
 			player1 REPLACE_WITH_THE_HASH
 		}
-		reverse_proxy 127.0.0.1:8083
+		reverse_proxy 127.0.0.1:8086
 	}
 	encode {
 		zstd

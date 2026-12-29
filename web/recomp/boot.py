@@ -85,7 +85,7 @@ def main():
     ap.add_argument('--node', default='node')
     ap.add_argument('--out', default=HERE.parent / 'out/boot', type=pathlib.Path)
     ap.add_argument('--shaders', default=HERE.parent / 'out/shaders', type=pathlib.Path, help='made by web/shaders/translate.py and wgsl.py')
-    ap.add_argument('--mods', type=pathlib.Path, help="a folder of patches (*.xml, the native port's format) to build in")
+    ap.add_argument('--mods', type=pathlib.Path, action='append', default=[], help="a folder of patches (*.xml, the native port's format) to build in")
     ap.add_argument('--seconds', type=int, default=60)
     ap.add_argument('--keep', action='store_true', help='keep the translated code: only the runtime changed')
     ap.add_argument('--build-only', action='store_true', help='make it, do not run it')

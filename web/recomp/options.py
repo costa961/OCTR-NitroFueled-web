@@ -8,6 +8,7 @@ sys.path.insert(0, str(REPO / 'scripts'))
 import patches
 
 # settings[]: 0 language, 1 refreshes for each frame, then the fields below; 9 the console is a PS4 Pro
+PACKAGES = 'OCTR-Mod-Content.xml'
 FIELDS = {'blur': 2, 'unlock': 3, 'event': 4, 'picture': 5, 'heap': 10}
 # numbers the page gives rather than chooses, where they stand in the changed code -> their place in settings[]
 NUMBERS = {0x5CA1AB1E: 6, 0x5CA1AB2E: 7, 0x5CA1AB3E: 8}
@@ -47,18 +48,33 @@ def changes(elf, title):
     return {f: v for f, v in out.items() if f != 'picture' or len(v) == 3}
 
 
-def mods(folder, elf, title):
-    """The changes in the user's own patch files (folder/*.xml, the port's format): [(offset, bytes)], always on."""
-    found = patches.external_patches(folder, title_id=title) if folder else []
-    return patches.compile_external(found, patches.eboot_segments(elf), elf)
+def mods(folders, elf, title):
+    """The changes in the user's own patch files (*.xml, the port's format) and in their mod packages (tools/packages.py),
+    which must all find their place, as in the port: [(offset, bytes)], always on."""
+    found = [p for f in folders for p in patches.external_patches(f, title_id=title)]
+    packages = [p for p in found if p[1].name == PACKAGES]
+    segments = patches.eboot_segments(elf)
+    try:
+        lines = patches.compile_external(packages, segments, elf, strict=True, require_verification=True)
+        own = patches.compile_external([p for p in found if p not in packages], segments, elf)
+        for at, data in own:
+            if any(at < o + len(d) and o < at + len(data) for o, d in lines):
+                raise ValueError(f'one of your patches (*.xml) and a mod package change the same place, {at + patches.EBOOT_BASE:#x}')
+    except ValueError as e:
+        sys.exit(str(e))
+    return lines + own
 
 
-def save(out, title, folder=None):
+def save(out, title, folders=()):
     elf = (out / 'eboot.elf').read_bytes()
     text = lambda lines: [(o, d.hex()) for o, d in lines]
-    found = changes(elf, title)
+    found, always = changes(elf, title), mods(folders, elf, title)
+    for field, values in list(found.items()):  # a choice of the menu that a mod leaves no place for
+        if any(o < at + len(new) and at < o + len(d) for lines in values.values() for o, d in lines for at, new in always):
+            print(f'options: {field}: a mod changes the same code: it is not in the menu')
+            del found[field]
     (out / 'options.json').write_text(json.dumps({'fields': {f: {str(k): text(v) for k, v in x.items()} for f, x in found.items()},
-                                                 'mods': text(mods(folder, elf, title))}))
+                                                 'mods': text(always)}))
 
 
 def load(out):

@@ -1,11 +1,11 @@
 # The server's image: web/play.py and the page. Nothing of the game is in it: your game and what was made from it are
 # folders of the server (compose.yml), sent by ship.py.
 FROM python:3.13-alpine
-RUN adduser -D player
+RUN adduser -D player && mkdir /names && chown player /names
 WORKDIR /app
 COPY scripts/content_profile.py scripts/prepare.py scripts/game_check.py scripts/patches.py scripts/
 COPY web/play.py web/
-COPY web/tools/find_game.py web/tools/sessions.py web/tools/
+COPY web/tools/find_game.py web/tools/online.py web/tools/sessions.py web/tools/
 COPY web/page web/page
 COPY web/deploy/serve.sh web/deploy/
 USER player

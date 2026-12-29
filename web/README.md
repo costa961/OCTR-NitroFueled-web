@@ -17,7 +17,7 @@ bring it, and what is made from it (`web/out`) is for you only. Do not publish i
 
 `<folder>` holds the game, its update and your add-ons, in any folders inside it.
 
-`--mods <folder>` builds in the patches of that folder (`*.xml`, the native port's format).
+`--mods <folder>` and `--with <name>` put mods in: see [Mods](#mods).
 
 ## Play
 
@@ -29,16 +29,34 @@ answers this computer only.
 - **Language**, volume, full screen, a frame rate counter, and the logo videos at the start (off: the game begins sooner).
 - **Controls**: a key and a controller's button for each thing.
 - **Graphics**: the resolution of the scene, 60 or 30 frames a second, motion blur.
-- **Extras**, from the native port: everything unlocked (also what the Pit Stop sold, which needs the game's servers) and
-  the season events.
+- **Extras**, from the native port: everything unlocked (also what the Pit Stop sells: then its shelves are empty) and the
+  season events.
 - **Export / import saves**: they are kept in the browser, under this address, and clearing the site's data deletes them.
 
 A controller works as it is; more controllers are players 2 to 4 (with one only, K makes the keyboard a player of its own).
 Keyboard: X accelerate and confirm, arrows steer, Q and E jump and drift, C use item and back, Z brake, Esc pause; F full
 screen, F2 options, H the keys again, L messages.
 
-Files that stand in for the game's: `python web/play.py <folder> --mods <files>`, where `<files>` is laid out as the game is
-(`archives/update3.pak`, say).
+## Mods
+
+    python web/build.py <folder> --mods <folder with your mods>
+    python web/play.py <folder>
+
+That folder takes what the native port's `mods` folder does ([its guide](../docs/mod-packaging.html)): packages with a
+`mod.json` (`.zip` or a folder), plain `.pak` files (in a `.zip` or a folder too) and patches of the program (`.xml`). All that
+is in it is on: to turn one off, take it out and build again. Your game's files are not changed. Mods that do not go together,
+or were made for another copy of the game, are refused with the reason.
+
+- `--with cnk` and `--with loadouts` add the packages that come with the native port: Crash Nitro Kart Restored and the 50
+  saved racers and karts.
+- `--only-mods` takes seconds instead of minutes, for mods that change no code of the program; it says when that is not enough.
+- A mod's own choices go in `options.json` in that folder: `{"the-mod's-id": {"the-choice": true}}`.
+- A mod its author marked as offline-only turns the game's online mode off. For races, everyone gets the same mods from the
+  same server.
+- Not used: a mod's settings for the native port's graphics, and mods that change its shaders.
+
+Single files that stand in for the game's need no build: `python web/play.py <folder> --mods <files>`, where `<files>` is laid
+out as the game is (`sound_streams/...`, say).
 
 ## Play online with friends
 
@@ -53,7 +71,20 @@ of the game; port 8080 stays closed to others. Friends outside your network need
 name of yours with HTTPS (below), and `--guests-url <address>` for the link. To find each other the browsers ask Google's public STUN
 server; `CTR_ICE_SERVERS` names others, or a TURN relay for networks that let nothing in directly.
 
-The game's own online play is not there: see below.
+## The game's own online mode
+
+The Pit Stop, Wumpa challenges, leaderboards and races where each player has their own screen work with a game server of your
+own ([online/](online/Dockerfile), [demonware-ctr-server](https://github.com/leomoon/demonware-ctr-server) at a fixed commit). In a container and on your own
+server (both below) it is there by itself. In the menu turn on *The game's online mode* and choose a nickname: coins and what
+was bought belong to it, on that server, and a nickname that is in use can be taken by its own browser only.
+
+All who come to the same server are each other's friends in the game: *Online*, *Friends*, then join or invite. Who is invited
+sees it over the game, and takes it with J. Every player needs the page and its game's files, so this is for people who own the
+game; for others there are the sessions above.
+
+The browser reaches nothing but the server the page came from, by one WebSocket (`/online/ws`), and that server lets it talk to
+the game server and to the other players' browsers, nothing else. No server of Activision, Sony or the RyuNET community is
+contacted.
 
 ## In a container
 
@@ -72,9 +103,8 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
 ## Not there yet
 
-- The game's own online play and its Pit Stop: both need the servers of a game online. The native port has them
-  through a community server (RyuNET), with an account there, over connections that a browser cannot open.
-- The native port's mods that change the program while it runs, and its mod packages (`mod.json`).
+- In the game's online mode: voices, and the native port's own playlists and ranking.
+- What the native port itself adds to the game while it runs (more race modes, replays, the free camera).
 - Something new on the screen may cause a short pause the first time, while the browser prepares it.
 
 ## How it is made
@@ -83,7 +113,8 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
   `options.py` finds what the menu can change in the program, `gfx.h` records each draw, `lzma.h` unpacks the archives. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
 - `shaders/`: the console's shaders to HLSL (the port's translator), then to WGSL.
 - `page/`: the page (`menu.mjs`, `main.mjs`), with one worker per thread of the game, one for its files and one that draws
-  (`gpu.mjs`); `stream.mjs`, `session.mjs` and `guest.html` are the sessions with friends.
-- `play.py`, `tools/sessions.py`: the server and its two doors. `docker/`: the container.
-- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `saves_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
+  (`gpu.mjs`); `net.mjs` is the game's network, `stream.mjs`, `session.mjs` and `guest.html` are the sessions with friends.
+- `play.py`, `tools/sessions.py`: the server and its two doors. `tools/online.py`: the way from the browser to the game server
+  (`online/`), and the console's web services (friends, sessions, invitations). `docker/`: the container.
+- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `test_online.py`, `net_test.mjs`, `saves_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
   load).

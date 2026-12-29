@@ -2,8 +2,14 @@
 import { sound } from './sound.mjs'
 import { program } from './kept.mjs'
 const IMAGE = 0x20000000
+/** the game believes only logins signed with a key it carries: in this copy, in memory, the key of the server of one's own (web/online) */
+function trust(image, key) {
+  const old = [0x30, 0x82, 1, 0x0a, 2, 0x82, 1, 1, 0, 0xc0, 0xa2, 0x0b, 0x1f, 0x6c, 0xb8, 0x1b, 0x12]
+  for (let k = -1; (k = image.indexOf(0xa2, k + 1)) >= 0; ) if (old.every((b, j) => image[k - 10 + j] === b)) { image.set(Uint8Array.from(key.match(/../g), (h) => parseInt(h, 16)), k - 1); return true }
+  return false
+}
 /** silent(is it): the renderer has said nothing for half a minute, or speaks again; canvas; files: Map of the game's paths -> File, or nothing for the local server's own copy, whose sizes: path -> bytes; times: path -> when it was changed, on a server far from here: what is read is kept (kept.mjs), and came(share) tells how much of the program is here; without: paths the program is told are not there; addons: labels of the user's; ask(title, text, most, signal): the program wants a text, a promise of it or of null (the signal: it no longer does); log(text); stopped(text); settings: settings.mjs's numbers(); context: the page's AudioContext; volume; shown(n): this many pictures so far */
-export async function start({ canvas, files, sizes, times, came = () => {}, addons, without = [], log, stopped, silent, ask, test, settings, context, volume = 1, shown }) {
+export async function start({ canvas, files, sizes, times, came = () => {}, addons, without = [], log, stopped, silent, ask, test, settings, context, volume = 1, shown, net, online, invited }) {
   if (!crossOriginIsolated) throw new Error('this page must be served with the isolation headers (web/play.py does)')
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r }
   const origin = performance.timeOrigin + performance.now(), sab = new SharedArrayBuffer(64)
@@ -11,12 +17,13 @@ export async function start({ canvas, files, sizes, times, came = () => {}, addo
   const [module, image, pack] = await Promise.all([WebAssembly.compileStreaming(bring('/out/boot/boot.wasm')), bring('/out/boot/image.bin').then((r) => r.arrayBuffer()), bring('/out/shaders/shaders.pack').then((r) => r.arrayBuffer())])
   log(`page: everything is here after ${((performance.timeOrigin + performance.now() - origin) / 1000).toFixed(1)} s`)
   const memory = new WebAssembly.Memory({ initial: 0x6000n, maximum: 0x20000n, shared: true, address: 'i64' })
+  if (net && !trust(new Uint8Array(image), net.trusted)) { log('net: this copy of the game does not have its key where it should: offline'); net = null }
   new Uint8Array(memory.buffer).set(new Uint8Array(image), IMAGE)
   let over = false, pictures = [], pad = 0, audio = 0, ime = 0, chosen = 0, speakers = null, blind = false, frames = (f) => f.close(); const workers = new Set()
   const stop = (text) => { if (over) return; over = true; log(text); report().then(() => { for (const w of workers) w.terminate(); stopped?.(text) }) }
   const worker = (file, name, message, transfer = []) => new Promise((ready) => {
     const w = new Worker(new URL(file, import.meta.url), { type: 'module', name }); workers.add(w)
-    w.onmessage = ({ data: m }) => { if (m.log) log(m.log); if (m.spawn) thread(m.spawn); if (m.pad) { pad = m.pad; audio = m.audio; ime = m.ime; chosen = m.settings } if (m.shown) shown?.(m.shown); if (m.frame) frames(m.frame); if (m.ready) ready(w); if (m.picture) pictures.shift()?.(m.picture); if (m.end) { workers.delete(w); w.terminate(); ready(w) } if (m.stop) stop(m.stop) }
+    w.onmessage = ({ data: m }) => { if (m.log) log(m.log); if (m.spawn) thread(m.spawn); if (m.pad) { pad = m.pad; audio = m.audio; ime = m.ime; chosen = m.settings } if (m.shown) shown?.(m.shown); if (m.online) online?.(m.online); if (m.invited) invited?.(m.invited); if (m.frame) frames(m.frame); if (m.ready) ready(w); if (m.picture) pictures.shift()?.(m.picture); if (m.end) { workers.delete(w); w.terminate(); ready(w) } if (m.stop) stop(m.stop) }
     w.onerror = (e) => stop(`worker ${name} failed: ${e.message}`)
     w.postMessage(message, transfer)
   })
@@ -26,6 +33,8 @@ export async function start({ canvas, files, sizes, times, came = () => {}, addo
   await worker('files.mjs', 'files', { memory, sab, sizes, times, files, addons, without })
   const gpu = await worker('screen.mjs', 'screen', { memory, module, pack, canvas: screen, test, known: await fetch('/out/shaders/pipelines.json').then((r) => (r.ok ? r.json() : [])) }, [screen])
   if (settings) new Uint32Array(memory.buffer, chosen, 16).set(settings)
+  // before the first thread: the program looks at the network as it starts
+  const line = net && await worker('net.mjs', 'net', { memory, module, name: net.name, key: net.key, url: `${location.origin.replace('http', 'ws')}/online/ws` })
   const sounds = sound({ context, memory, table: audio, log, recorded: (r) => fetch('/save?name=sound.f32', { method: 'POST', body: r }) }).then((s) => { speakers = s; s.volume(volume); if (test) setTimeout(() => s.node.port.postMessage(8), 17000); return s }).catch((e) => { log(`sound: ${e}`); return null })
   thread(0n)
   let quiet = 0; gpu.addEventListener('message', () => { if (quiet > 5) silent?.(false); quiet = 0 }) // it speaks every five seconds; ticks, not the clock, so that a sleep does not count
@@ -53,5 +62,5 @@ export async function start({ canvas, files, sizes, times, came = () => {}, addo
   }
   return { memory, calls: sab, video, press, report, stop, sounds, volume: (v) => { volume = v; speakers?.volume(v) },
     /** while a dialog of the page is open player 1 presses nothing, nor the one that closes it */
-    blind: (is) => { blind = is; if (!is) calm = false }, lose: () => gpu.postMessage({ lose: true }), picture: () => new Promise((r) => { pictures.push(r); gpu.postMessage({ picture: true }) }) }
+    join: (from) => line?.postMessage({ join: from }), blind: (is) => { blind = is; if (!is) calm = false }, lose: () => gpu.postMessage({ lose: true }), picture: () => new Promise((r) => { pictures.push(r); gpu.postMessage({ picture: true }) }) }
 }

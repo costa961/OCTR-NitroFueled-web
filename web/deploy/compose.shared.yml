@@ -1,6 +1,6 @@
 # The game's server alone, where another proxy already has ports 80 and 443 (README.md, "A server that already has a
 # proxy"): docker compose -f compose.shared.yml up -d
-# PRIVATE: that proxy must ask for a login before 8083; caddy-site.example does.
+# PRIVATE: that proxy must ask for a login before 8086; caddy-site.example does.
 name: ctr-server
 services:
   game:
@@ -8,15 +8,47 @@ services:
     pull_policy: never
     restart: unless-stopped
     init: true
-    ports: ["127.0.0.1:${CTR_HTTP_PORT:-8083}:8080", "127.0.0.1:${CTR_FRIENDS_HTTP_PORT:-8084}:8081"]
+    ports: ["127.0.0.1:${CTR_HTTP_PORT:-8086}:8080", "127.0.0.1:${CTR_FRIENDS_HTTP_PORT:-8087}:8081"]
     environment:
       CTR_SITE: ${CTR_HOST:?set CTR_HOST in .env, the name players open (ctr.example.com)}
       CTR_ICE_SERVERS: ${CTR_ICE_SERVERS:-}
+      CTR_TURN: ${CTR_TURN:-}
+      CTR_TURN_SECRET: ${CTR_TURN_SECRET:-}
+      CTR_GAME_SERVER: online
+      CTR_GAME_SERVER_KEY: /online/ctr_ps4.pub
+      CTR_NAMES: /names/players.json
+    networks: [default, online]
     volumes:
       - ./game:/game:ro
       - ./made:/made:ro
       - ./mods:/mods:ro
+      - online-key:/online:ro
+      - names:/names
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging: { driver: local }
+  # the game's own online mode: the Pit Stop and races. It has no port and no way out: only the game's server reaches it
+  online:
+    image: ctr-online:local
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    environment:
+      RYUNET_HOST: 0.0.0.0
+      CTR_START_BALANCE: ${CTR_START_COINS:-10000}
+    networks: [online]
+    volumes:
+      - online:/data
+      - online-key:/data/public
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }
+networks:
+  online: { internal: true }
+volumes:
+  online:
+  online-key:
+  names:

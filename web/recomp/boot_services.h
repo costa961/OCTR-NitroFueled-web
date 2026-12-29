@@ -1,4 +1,4 @@
-/* System services of a console without network, with one user (1) who is not signed in: the contracts of the native
+/* System services of a console with one user (1): the contracts of the native
  * port (src/runtime_services.c, runtime_json2.c, runtime_rtc.c). Included by boot.c. */
 #pragma once
 #define E32(n) ((uint64_t)(uint32_t)(n))
@@ -15,26 +15,17 @@ static volatile uint32_t pad_now[4][4]={{0,0x80808080,0,1},{0,0x80808080,0,0},{0
 static uint32_t there(int user){return user==1||(user>1&&user<=4&&pad_now[user-1][3]);}
 F(user_initial){if(!A0)return E32(0x80960005);D(A0)=1;return 0;}
 F(user_list){if(!A0)return E32(0x80960005);int n=0;for(int u=1;u<=4;++u)if(there(u))D(A0+4*n++)=u;while(n<4)D(A0+4*n++)=~0u;return 0;}
+static void signed_name(uint64_t to,uint64_t size);
 F(user_name){static const char name[]="Player 1";uint32_t u=A0;if(u<1||u>4||!A1)return E32(0x80960005);if(A2<sizeof name)return E32(0x8096000a);
-    __builtin_memcpy(P(A1),name,sizeof name);ST8(A1+7,'0'+u);return 0;}
+    __builtin_memcpy(P(A1),name,sizeof name);ST8(A1+7,'0'+u);if(u==1)signed_name(A1,A2);return 0;}
 /* who came or went since the program last asked */
 F(user_event){static uint32_t told;static Lock l;if(!A0)return E32(0x80960005);uint32_t r=E32(0x80960007);lock(&l);
     for(int u=1;u<=4;++u)if((told>>u&1)!=there(u)){told^=1u<<u;D(A0)=!(told>>u&1);D(A0+4)=u;r=0;break;}unlock(&l);return r;}
 F(system_param){if(!A1)return E32(0x80a10003);uint32_t v;switch((uint32_t)A0){   /* times: UTC */
     case 1:v=settings[0];break;case 2:case 3:case 1000:v=1;break;case 4:case 5:case 7:v=0;break;default:STOP("system parameter %d",A0);}D(A1)=v;return 0;}
-F(system_status){if(!A0)return E32(0x80a10003);__builtin_memset(P(A0),0,12);return 0;}
-F(system_event){return A0?E32(0x80a10004):E32(0x80a10003);}
-/* network: the cable is unplugged */
-static int32_t net_error;
-F(net_errno){(void)c;return (uint64_t)&net_error;}
+F(net_errno){return (uint64_t)&self(c)->net_err;}
 F(net_swap16){return __builtin_bswap16((uint16_t)A0);} F(net_swap32){return __builtin_bswap32((uint32_t)A0);}
-F(net_unreachable){(void)c;net_error=51;return E32(0x80410133);}
-F(net_epoll_wait){int32_t us=(int32_t)A3;if(us>0)nap(us*UINT64_C(1000));return 0;}
-F(netctl_state){if(!A0)return E32(0x80412107);D(A0)=0;return 0;} F(netctl_info){return A1?E32(0x80412108):E32(0x80412107);}
-F(netctl_register){if(!A2)return E32(0x80412107);D(A2)=new_id(c);return 0;}
-F(http_network){(void)c;return E32(0x80431063);}
-F(np_state){if(!A1)return E32(0x80550003);D(A1)=1;return 0;}       /* signed out */
-F(np_signed_out){(void)c;return E32(0x80550006);}
+#include "boot_net.h"
 /* the whole package is installed, no disc */
 F(playgo_open){if(!A0)return E32(0x80b2000a);D(A0)=1;return 0;}
 F(playgo_locus){if(!A1||!A3)return E32(0x80b2000a);if(!(uint32_t)A2)return E32(0x80b2000b);__builtin_memset(P(A3),3,(uint32_t)A2);return 0;}
@@ -160,8 +151,9 @@ static struct { int ready,status; } dialogs[10];
 static uint64_t dialog_init(int i){if(dialogs[i].ready)return E32(0x80b80004);dialogs[i].ready=1;dialogs[i].status=1;return 0;}
 static uint64_t dialog_open(int i){if(!dialogs[i].ready)return E32(0x80b80003);LOG("dialog %d opened: closed at once",i);dialogs[i].status=3;return 0;}
 static uint64_t dialog_end(int i){if(!dialogs[i].ready)return E32(0x80b80003);dialogs[i].ready=dialogs[i].status=0;return 0;}
-#define DIALOG(n,i) F(n##_dialog_init){(void)c;return dialog_init(i);} F(n##_dialog_open){(void)c;return dialog_open(i);} F(n##_dialog_status){(void)c;return dialogs[i].status;} F(n##_dialog_end){(void)c;return dialog_end(i);}
-DIALOG(msg,1) DIALOG(save,2) DIALOG(profile,3) DIALOG(commerce,4) DIALOG(browser,6) DIALOG(invite,7) DIALOG(signin,8) DIALOG(custom,9)
+#define DIALOG_(n,i) F(n##_dialog_init){(void)c;return dialog_init(i);} F(n##_dialog_status){(void)c;return dialogs[i].status;} F(n##_dialog_end){(void)c;return dialog_end(i);}
+#define DIALOG(n,i) DIALOG_(n,i) F(n##_dialog_open){(void)c;return dialog_open(i);}
+DIALOG(msg,1) DIALOG(save,2) DIALOG(profile,3) DIALOG(commerce,4) DIALOG(browser,6) DIALOG_(invite,7) DIALOG(signin,8) DIALOG(custom,9)
 F(msg_dialog_result){if(!dialogs[1].ready)return E32(0x80b80003);if(!A0)return E32(0x80b80001);D(A0+4)=0;D(A0+8)=1;__builtin_memset(P(A0+12),0,32);return 0;}
 /* text entry: the page shows a field of its own (page/game.mjs) and answers here. state: 0 none, 1 asked, 2 answered */
 static struct { uint32_t state,cancelled,max; uint16_t title[128],text[256]; } asked; static uint64_t asked_at;

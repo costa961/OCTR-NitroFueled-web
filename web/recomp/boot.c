@@ -60,7 +60,7 @@ static void *halloc(uint64_t n){uint64_t a=__atomic_fetch_add(&heap_at,(n+63)&~U
 typedef struct { uint32_t magic; int detached,policy,prio,inherit; uint64_t stack,guard,affinity,stack_at; } Attr;
 typedef struct Thread {
     Ctx ctx; uint64_t entry,argument,result,tls,host_stack,keys[KEYS],blocks[8]; Attr attr;
-    uint32_t id,done,started,gone; uint64_t stack_size; int joined; char name[32]; int32_t err;
+    uint32_t id,done,started,gone; uint64_t stack_size; int joined; char name[32]; int32_t err,net_err;
     uint32_t last[16],lasts;                  /* the last imports called, for reports */
 } Thread;
 static uint32_t thread_ids; static Thread *all[512];
@@ -134,6 +134,7 @@ ATTR(attr_set_stack,A1>=16384,a->stack=A1) ATTR(attr_set_detach,(uint32_t)A1<2,a
 ATTR(attr_get_detach,A1,D(A1)=a->detached) ATTR(attr_set_policy,(uint32_t)A1-1<3,a->policy=A1)
 ATTR(attr_set_inherit,(uint32_t)A1==0||(uint32_t)A1==4,a->inherit=A1) ATTR(attr_set_param,A1,a->prio=D(A1))
 ATTR(attr_set_affinity,1,a->affinity=A1) ATTR(attr_get_affinity,A1,Q(A1)=a->affinity)
+F(attr_get_stack){Attr *a=attr(A0);if(!a||!A1||!A2)return ERR(22);Q(A1)=a->stack_at;Q(A2)=a->stack;return 0;}
 F(attr_get){Thread *t=(Thread*)P(A0);Attr *a=attr(A1);if(!t)return ERR(3);if(!a)return ERR(22);*a=t->attr;return 0;}
 static uint64_t create(uint64_t out,uint64_t at,uint64_t entry,uint64_t argument,uint64_t name){
     if(!out||!entry||(at&&!attr(at)))return ERR(22);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sends the game in the browser to a private server of yours, over SSH: the image, what was made from your game, and your game.
+"""Sends the game in the browser to a private server of yours, over SSH: the images, what was made from your game, and your game.
 
 python web/deploy/ship.py user@server <folder with your game> [--dir /srv/ctr] [--made web/out] [--only image,made,game] [--dry-run]
 
@@ -12,10 +12,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'tools'))
 import find_game
 
-IMAGE = 'ctr-server:local'
+IMAGES = {'ctr-server:local': (HERE / 'Dockerfile', HERE.parents[1]), 'ctr-online:local': (HERE.parent / 'online/Dockerfile', HERE.parent / 'online')}  # name: (made by, from)
 CONFIG = ('compose.yml', 'compose.shared.yml', 'Caddyfile', 'caddy-entry.sh', 'caddy-site.example', '.env.example')
 MADE = ('boot/boot.wasm', 'boot/image.bin', 'boot/made_from.json', 'shaders/shaders.pack')
-MORE = 'shaders/pipelines.json'  # not always there
+MORE = ('shaders/pipelines.json', 'boot/program_mods.txt', 'mods/mods.json')  # not always there
 PLATFORMS = {'x86_64': 'linux/amd64', 'aarch64': 'linux/arm64', 'arm64': 'linux/arm64'}
 
 
@@ -132,7 +132,9 @@ def main():
         sys.exit(f'{args.made} lacks {", ".join(missing)}: run web/build.py first')
     want = {}
     if 'made' in only:
-        want.update({f'made/{m}': args.made / m for m in (*MADE, MORE) if (args.made / m).is_file()})
+        want.update({f'made/{m}': args.made / m for m in (*MADE, *MORE) if (args.made / m).is_file()})
+        for part in ('files', 'patched'):  # the mods, ready to be served (web/tools/packages.py)
+            want.update({f'made/{p.relative_to(args.made).as_posix()}': p for p in sorted((args.made / 'mods' / part).rglob('*')) if p.is_file()})
     if 'game' in only:
         want.update(game_files(game))
     server = Server(args.ssh, args.server, args.dir)
@@ -148,15 +150,15 @@ def main():
         kind = server.ask('uname -m').strip()
         if kind not in PLATFORMS:
             sys.exit(f'the server is a {kind}: only x86-64 and 64-bit ARM ones are supported')
-        print(f'the image, for {PLATFORMS[kind]}')
-        root = HERE.parents[1]
-        if subprocess.run(['docker', 'build', '--platform', PLATFORMS[kind], '-f', str(HERE / 'Dockerfile'), '-t', IMAGE, str(root)]).returncode:
-            sys.exit('the image could not be made')
-        save = subprocess.Popen(['docker', 'save', '--platform', PLATFORMS[kind], IMAGE], stdout=subprocess.PIPE)
+        print(f'the images, for {PLATFORMS[kind]}')
+        for name, (file, root) in IMAGES.items():
+            if subprocess.run(['docker', 'build', '--platform', PLATFORMS[kind], '-f', str(file), '-t', name, str(root)]).returncode:
+                sys.exit(f'the image {name} could not be made')
+        save = subprocess.Popen(['docker', 'save', '--platform', PLATFORMS[kind], *IMAGES], stdout=subprocess.PIPE)
         load = server.start('docker load', stdin=save.stdout)
         save.stdout.close()
         if load.wait() or save.wait():
-            sys.exit('the image did not reach the server (does this user run docker there?)')
+            sys.exit('the images did not reach the server (does this user run docker there?)')
     with tempfile.TemporaryDirectory() as plain:  # git may have given them Windows' line ends
         for name in CONFIG:
             pathlib.Path(plain, name).write_bytes((HERE / name).read_bytes().replace(b'\r\n', b'\n'))

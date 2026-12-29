@@ -8,17 +8,23 @@ is one or after WAIT seconds; a page that stops asking is gone.
     POST /stream/send  {key, to, data}      to the host, or from it to one of its guests
     POST /stream/leave {key}
     GET  /stream/next?key=                  -> [{t: 'guest', id, name} | {t: 'signal', from, data} | {t: 'left', id}]
-    GET  /stream/config                     -> {iceServers}
+The first two also answer iceServers, the WebRTC servers to use: a relay's password is only for who has a session.
 """
-import collections, json, os, re, secrets, threading, time
+import base64, collections, hashlib, hmac, json, os, re, secrets, threading, time
 
 WAIT, GONE, GUESTS, PEERS, WAITING, BODY = 20, 45, 3, 64, 400, 64 << 10
 LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # none that looks like another
 STUN = [{'urls': 'stun:stun.l.google.com:19302'}]
 
 
-def ice_servers():
-    """CTR_ICE_SERVERS: a JSON list of WebRTC servers, for a TURN server of one's own; [] for none at all."""
+def ice_servers(who='ctr'):
+    """CTR_ICE_SERVERS: a JSON list of WebRTC servers, for a TURN server of one's own; [] for none at all. Or CTR_TURN
+    (host:port) and CTR_TURN_SECRET, for coturn's use-auth-secret: a name and a password good for half a day."""
+    relay, secret = os.environ.get('CTR_TURN'), os.environ.get('CTR_TURN_SECRET')
+    if relay and secret:
+        name = f'{int(time.time()) + 43200}:{who}'
+        word = base64.b64encode(hmac.new(secret.encode(), name.encode(), hashlib.sha1).digest()).decode()
+        return [{'urls': f'stun:{relay}'}, {'urls': [f'turn:{relay}?transport=udp', f'turn:{relay}?transport=tcp'], 'username': name, 'credential': word}]
     try:
         value = json.loads(os.environ.get('CTR_ICE_SERVERS') or 'null')
     except ValueError:
@@ -73,7 +79,7 @@ class Sessions:
                 code = ''.join(secrets.choice(LETTERS) for _ in range(8))
                 key, peer = self._add(name=named(body.get('name')), code=code)
                 self.log(f"session: {peer['name']} hosts")
-                return 200, {'key': key, 'code': code}
+                return 200, {'key': key, 'code': code, 'iceServers': ice_servers(f"ctr{peer['id']}")}
             if what == 'join':
                 code = re.sub(r'[^A-Z0-9]', '', str(body.get('code') or '').upper())
                 host = next((p for p in self.peers.values() if code and secrets.compare_digest(p.get('code') or '', code)), None)
@@ -84,7 +90,7 @@ class Sessions:
                 key, peer = self._add(name=named(body.get('name')), host=host['id'])
                 self._tell(host, {'t': 'guest', 'id': peer['id'], 'name': peer['name']})
                 self.log(f"session: {peer['name']} joins {host['name']}")
-                return 200, {'key': key, 'host': host['name']}
+                return 200, {'key': key, 'host': host['name'], 'iceServers': ice_servers(f"ctr{peer['id']}")}
             peer = self.peers.get(str(body.get('key')))
             if not peer:
                 return 410, {'refused': 'gone'}

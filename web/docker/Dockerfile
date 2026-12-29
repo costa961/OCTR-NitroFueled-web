@@ -5,7 +5,7 @@
 #   docker compose -f web/docker/compose.yml up        (see compose.yml)
 FROM python:3.13-slim
 RUN pip install --no-cache-dir --disable-pip-version-check capstone==5.0.9 ziglang==0.17.1 \
- && useradd --create-home player && mkdir /made && chown player /made
+ && useradd --create-home player && mkdir /made /names && chown player /made /names
 WORKDIR /app
 # the sound decoder, at the version of the repository's submodule
 ADD https://github.com/Thealexbarney/LibAtrac9.git#efca2e3af35562a09a9bb6deed90e45b4b824dc4 third_party/LibAtrac9
