@@ -128,6 +128,8 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
   const cb32 = new Uint32Array(cb.cpu.buffer), info32 = new Uint32Array(info.cpu.buffer), ib32 = new Uint32Array(ib.cpu.buffer)
   const room = (p, n, align) => { const a = Math.ceil(p.at / align) * align; return a + n <= p.bytes ? a : -1 }
   const nothing = device.createBuffer({ size: 64, usage: U.VERTEX | U.COPY_DST }) // inputs nothing feeds: zeros, and white at +16
+  // the program's memory goes to the card as it is, where the browser takes shared memory; elsewhere a copy of it does
+  const part = (() => { try { queue.writeBuffer(nothing, 0, u8.subarray(0, 4)); return (a, b) => u8.subarray(a, b) } catch { return (a, b) => u8.slice(a, b) } })()
   queue.writeBuffer(nothing, 0, new Float32Array([0, 0, 0, 1, 1, 1, 1, 1]))
   const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT
   const drawLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VF, buffer: { hasDynamicOffset: true, minBindingSize: INFO } }, { binding: 1, visibility: VF, buffer: { type: 'read-only-storage' } }] })
@@ -207,6 +209,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     return { format, block, bytes, bw, micro, linear, cube, array, layers, width, height, mips, total: offset }
   }
   function upload(t, l, texture, levels) {
+    const start = performance.now()
     for (let m = 0; m < levels; ++m) for (let s = 0; s < l.layers; ++s) {
       const p = l.mips[m], from = t.base + p.offset + s * p.size, n = p.w * p.h * l.bytes
       let data, offset, row
@@ -216,7 +219,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
         else tools.detile_macro(t.tiling, l.bytes, BigInt(from), p.size, p.row, p.rows, p.w, p.h, BigInt(o))
         views(); data = u8; offset = o; row = p.w * l.bytes
       }
-      let bytes = u8.slice(offset, offset + row * (p.h - 1) + p.w * l.bytes)
+      let bytes = l.format in PACKED ? u8.slice(offset, offset + row * (p.h - 1) + p.w * l.bytes) : part(offset, offset + row * (p.h - 1) + p.w * l.bytes)
       if (l.format in PACKED) { // to eight bits a channel
         const v = new Uint16Array(bytes.length % 2 ? bytes.slice(0, -1).buffer : bytes.buffer), out = new Uint8Array(p.w * p.h * 4), stride = row / 2
         for (let y = 0; y < p.h; ++y) for (let x = 0; x < p.w; ++x) {
@@ -229,6 +232,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
       }
       queue.writeTexture({ texture, mipLevel: m, origin: [0, 0, s] }, bytes, { bytesPerRow: row, rowsPerImage: p.h }, [Math.max(1, l.width >> m) + (l.block ? -(Math.max(1, l.width >> m)) + p.w * 4 : 0), l.block ? p.h * 4 : p.h, 1])
     }
+    spent.textures += performance.now() - start; spent.bytes += l.total
   }
   const STRIDE = 61, BIG = 1 << 18 // big ones are looked at a part a frame: all of it within so many frames
   const hashes = (at, bytes) => { // taken before the copy: a change while copying is seen at the next look
@@ -238,16 +242,19 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
   const changed = (x, at, bytes) => {
     if (x.still > 120 && (frame + x.id & 3)) return false // still for two seconds: every fourth frame will do
     const phase = bytes > BIG ? frame % STRIDE : 0; const is = x.hashes[phase] !== tools.sample(BigInt(at), BigInt(bytes), phase, bytes > BIG ? STRIDE : 1); x.still = is ? 0 : (x.still ?? 0) + 1; return is }
+  /** after an absence other things may be in that memory: all of it is looked at, not a part */
+  const ABSENT = 60, replaced = (x, at, bytes) => { const now = hashes(at, bytes); x.still = 0; return now.some((h, k) => h !== x.hashes[k]) }
+  let held = 0; const spent = { textures: 0, buffers: 0, pipelines: 0, program: 0, card: 0, bytes: 0 } // bytes on the card for the program; milliseconds since the last picture
   const textureMemo = memo(12)
   function loadTexture(w, k, t) {
     for (let i = 0; i < 6; ++i) words[i] = w[k + i]
     let x = textureMemo.get(6), key
     if (!x) { key = `${w[k]} ${w[k + 1]} ${w[k + 2]} ${w[k + 3]} ${w[k + 4]} ${w[k + 5]}`; x = textures.get(key); if (x) textureMemo.set(6, x) }
     if (x) {
-      x.used = frame
+      const away = frame - x.used > ABSENT; x.used = frame
       if (x.texture && x.checked !== frame) {
         x.checked = frame
-        if (changed(x, t.base, x.l.total)) { x.hashes = hashes(t.base, x.l.total); flush(); upload(t, x.l, x.texture, x.levels); count.refreshed = (count.refreshed ?? 0) + 1 }
+        if ((away ? replaced : changed)(x, t.base, x.l.total)) { x.hashes = hashes(t.base, x.l.total); flush(); upload(t, x.l, x.texture, x.levels); count.refreshed = (count.refreshed ?? 0) + 1 }
       }
       return x
     }
@@ -257,7 +264,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     const most = Math.floor(Math.log2(Math.max(l.width, l.height))) + 1, format = l.format in PACKED ? 'rgba8unorm' : l.format
     x.l = l; x.levels = Math.min(l.mips.length, most); x.format = format
     x.texture = device.createTexture({ size: [l.width, l.height, l.layers], format, mipLevelCount: x.levels, usage: T.TEXTURE_BINDING | T.COPY_DST | T.COPY_SRC })
-    x.hashes = hashes(t.base, l.total); upload(t, l, x.texture, x.levels)
+    x.hashes = hashes(t.base, l.total); upload(t, l, x.texture, x.levels); held += l.total
     count.textures = (count.textures ?? 0) + 1
     return x
   }
@@ -379,19 +386,23 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     let b = keptMemo.get(4)
     if (!b) { const key = `${base} ${size} ${usage}`; b = keptMemo.set(4, kept.get(key) ?? make(key)) }
     function make(key) { kept.set(key, (b = { id: ++ids, base, size, used: frame, made: -1, changes: 0, hashes: [] })); return b }
-    b.used = frame
+    const away = frame - b.used > ABSENT; if (frame - b.used > 600) b.changes = 0; b.used = frame
     if (b.changes > 3) return null // the program keeps rewriting it: copied at every draw
     if (b.checked !== frame) {
       b.checked = frame
-      if (b.gpu && changed(b, base, size)) { ++b.changes; doomed.push(b.gpu); b.gpu = null; if (b.changes > 3) return null }
+      if (b.gpu && (away ? replaced : changed)(b, base, size)) { ++b.changes; doomed.push(b.gpu); b.gpu = null; held -= size; if (b.changes > 3) return null }
     }
-    if (!b.gpu) { b.hashes = hashes(base, size); b.gpu = device.createBuffer({ size: align(size, 4), usage: usage | U.STORAGE | U.COPY_DST }); queue.writeBuffer(b.gpu, 0, u8.slice(base, base + align(size, 4))); count.buffers = (count.buffers ?? 0) + 1 }
+    if (!b.gpu) { const start = performance.now(); held += size; b.hashes = hashes(base, size); b.gpu = device.createBuffer({ size: align(size, 4), usage: usage | U.STORAGE | U.COPY_DST }); queue.writeBuffer(b.gpu, 0, part(base, base + align(size, 4))); count.buffers = (count.buffers ?? 0) + 1; spent.buffers += performance.now() - start }
     return b.gpu
   }
+  const ROOM = 1 << 30
   const evict = () => {
     keptMemo.clear(); textureMemo.clear(); groupMemo.clear()
-    for (const [k, b] of kept) if (frame - b.used > 600) { b.gpu?.destroy(); kept.delete(k) }
-    for (const [k, x] of textures) if (frame - x.used > 600 || !x.texture) { x.texture?.destroy(); textures.delete(k) }
+    // what a lap shows comes again in the next one: it stays while there is room, and the longest unseen goes first
+    const old = []
+    for (const [k, b] of kept) if (frame - b.used > 600) { if (b.gpu) old.push([b.used, b.size, kept, k, b.gpu]); else kept.delete(k) }
+    for (const [k, x] of textures) if (!x.texture) textures.delete(k); else if (frame - x.used > 600) old.push([x.used, x.l.total, textures, k, x.texture])
+    if (held > ROOM) for (const [, bytes, from, k, gpu] of old.sort((a, b) => a[0] - b[0])) { gpu.destroy(); from.delete(k); held -= bytes; if (held <= ROOM * 0.9) break }
     if (groups.size > 20000) groups.clear()
   }
   /** whether a panel is large and reaches an edge of the picture: a background, a band or a fade, not a portrait that slides out.
@@ -682,7 +693,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
   /* pictures the card has yet to finish: with more than two the program waits, or what the player presses would show later and later */
   let unfinished = 0, caughtUp = null
   const paced = async () => { while (unfinished > 2) await new Promise((r) => { caughtUp = r }); caughtUp = null }
-  let shown = 0, last = performance.now(), before = last, longest = 0, behind = 0, late = 0, uneven = 0, wantPicture = null
+  let shown = 0, last = performance.now(), before = last, longest = 0, behind = 0, late = 0, uneven = 0, told = 0, wantPicture = null
   function flip(k) {
     const base = u32[k + 2] + u32[k + 3] * 2 ** 32, s = surfaces.get(base)
     endPass()
@@ -697,8 +708,10 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     const now = performance.now(); ++unfinished; queue.onSubmittedWorkDone().then(() => { behind = Math.max(behind, performance.now() - now); --unfinished; caughtUp?.() })
     if (picture) picture.buffer.mapAsync(GPUMapMode.READ).then(() => picture.done(picture.w, picture.h, picture.row, new Uint8Array(picture.buffer.getMappedRange()).slice()))
     if (frame % 128 === 0) evict()
-    const t = performance.now(); longest = Math.max(longest, t - before); if (t - before > 34) ++late; if (t - before > 21) ++uneven; before = t
-    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, ${uneven} over 21 ms, the longest ${longest.toFixed(0)} ms, the card ${behind.toFixed(0)} ms behind, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; behind = 0; late = 0; uneven = 0; for (const k of ['waited', 'later', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
+    const t = performance.now(); longest = Math.max(longest, t - before); if (t - before > 34) ++late; if (t - before > 21) ++uneven
+    if (t - before > 34 && ++told <= 4) log(`graphics: ${(t - before).toFixed(0)} ms for picture ${frame}: ${Object.entries(spent).filter(([k, v]) => k !== 'bytes' && v >= 1).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(', ')}${spent.bytes ? ` (${(spent.bytes / 1e6).toFixed(1)} MB)` : ''}`)
+    before = t; for (const k in spent) spent[k] = 0
+    if (t - last > 5000) { log(`graphics: ${(shown * 1000 / (t - last)).toFixed(1)} frames a second, ${late} late, ${uneven} over 21 ms, the longest ${longest.toFixed(0)} ms, the card ${behind.toFixed(0)} ms behind, busy ${(100 - idle * 100 / (t - last)).toFixed(0)}%, ${(held / 1e6).toFixed(0)} MB kept; ${Object.entries(count).map(([k, v]) => `${k} ${v}`).join(', ')}`); shown = 0; idle = 0; last = t; longest = 0; behind = 0; late = 0; uneven = 0; told = 0; for (const k of ['waited', 'later', 'draws', 'passes', 'selfReads', 'refreshed']) delete count[k] }
   }
 
   /* ---- the queue ---- */
@@ -725,11 +738,11 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     while (running) {
       views()
       let read = Atomics.load(u32, S + 1) >>> 0; const written = Atomics.load(u32, S) >>> 0
-      if (read === written) { Atomics.notify(i32, S + 1); const t = performance.now(), w = Atomics.waitAsync(i32, S, written | 0, 100); if (w.async) await w.value; idle += performance.now() - t; continue }
+      if (read === written) { Atomics.notify(i32, S + 1); const t = performance.now(), w = Atomics.waitAsync(i32, S, written | 0, 100); if (w.async) await w.value; const n = performance.now() - t; idle += n; spent.program += n; continue }
       const k = ring + (read & ringWords - 1), kind = u32[k], size = u32[k + 1]
-      try { if (kind === DRAW) for (;;) { try { draw(k); break } catch (e) { if (!(e instanceof Later)) throw e; passTargets = null; look(read + size >>> 0, written); const t = performance.now(); ++urgent; await e.ready; --urgent; count.waited = (count.waited ?? 0) + Math.round(performance.now() - t); views() } } else if (kind === CLEAR) clear(k); else if (kind === COPY) copy(k); else if (kind === FLIP) flip(k) } catch (e) { passTargets = null; tell(e.message, `${e.stack?.slice(0, 500)}`) }
+      try { if (kind === DRAW) for (;;) { try { draw(k); break } catch (e) { if (!(e instanceof Later)) throw e; passTargets = null; look(read + size >>> 0, written); const t = performance.now(); ++urgent; await e.ready; --urgent; spent.pipelines += performance.now() - t; count.waited = (count.waited ?? 0) + Math.round(performance.now() - t); views() } } else if (kind === CLEAR) clear(k); else if (kind === COPY) copy(k); else if (kind === FLIP) flip(k) } catch (e) { passTargets = null; tell(e.message, `${e.stack?.slice(0, 500)}`) }
       Atomics.store(u32, S + 1, read + size >>> 0); if (kind === FLIP || (++done & 15) === 0) Atomics.notify(i32, S + 1)
-      if (kind === FLIP && unfinished > 2) { const t = performance.now(); await paced(); idle += performance.now() - t }
+      if (kind === FLIP && unfinished > 2) { const t = performance.now(); await paced(); const n = performance.now() - t; idle += n; spent.card += n }
       if (kind === FLIP || done % 4000 === 0) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) })
     }
   }

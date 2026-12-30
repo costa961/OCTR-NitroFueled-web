@@ -149,8 +149,9 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.name === 'files') self.onme
     },
   }
   say(`files: ${game.size} of the game, ${mine.size} of the user`); postMessage({ ready: true })
+  let slow = 0; const late = (name, args, start) => (r) => { const t = performance.now() - start; if (t > 25 && ++slow <= 300) say(`files: ${name} ${open.get(Number(args[0]))?.game?.name ?? ''} took ${t.toFixed(0)} ms`); return r }
   await answer(sab, (name, args) => {
-    const failed = (e) => { if (!e.errno) say(`files: ${name}: ${e.stack ?? e}`); return -(e.errno ?? 5) }
-    try { const r = DO[name](...args); return r instanceof Promise ? r.catch(failed) : r } catch (e) { return failed(e) }
+    const start = performance.now(), failed = (e) => { if (!e.errno) say(`files: ${name}: ${e.stack ?? e}`); return -(e.errno ?? 5) }
+    try { const r = DO[name](...args); return r instanceof Promise ? r.catch(failed).then(late(name, args, start)) : r } catch (e) { return failed(e) }
   })
 }
