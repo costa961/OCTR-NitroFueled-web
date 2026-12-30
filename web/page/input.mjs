@@ -41,18 +41,18 @@ export function bytes(s) {
 /** press(player, buttons, sticks, triggers, there); log(text); changed: settings.mjs. The first controller is player 1's, and so is the
  *  keyboard; the next ones are players 2 to 4, in the order they come, and so are the friends of an online session. apart() makes the
  *  keyboard a player of its own, or player 1's again. relay(on): one plays at a time, with player 1's controller in the game: who holds
- *  triangle for a moment takes the wheel, and passed(player) hears of it. stay(on): to the game player 2 is still there when they go, or it would
+ *  triangle for a moment takes the wheel, and passed(player) hears of it; relay(on, false): it is always player 1's. stay(on): to the game player 2 is still there when they go, or it would
  *  stop until they are back */
 const TAKE = 500
 export function input(press, log = () => {}, changed = {}, passed = () => {}) {
-  const mine = devices(changed), held = [0, 0, 0, 0], places = [null, null, null, null], was = [true, false, false, false], far = new Map(), asking = [0, 0, 0, 0]; let own = false, last = 0, turns = false, stays = false, second = false, wheel = 0, calm = true
+  const mine = devices(changed), held = [0, 0, 0, 0], places = [null, null, null, null], was = [true, false, false, false], far = new Map(), asking = [0, 0, 0, 0]; let own = false, last = 0, turns = false, take = true, stays = false, second = false, wheel = 0, calm = true
   const step = () => {
     last = performance.now(); const pads = navigator.getGamepads()
     for (let p = 0; p < 4; ++p) if (typeof places[p] === 'number' && !pads[places[p]]?.connected) places[p] = null
     if (!own) { const k = places.indexOf('keyboard'); if (k >= 0) places[k] = null }
     for (const g of pads) if (g?.connected && !places.includes(g.index)) { const p = places.indexOf(null); if (p >= 0) places[p] = g.index }
     if (own && !places.includes('keyboard')) { const p = places.indexOf(null, 1); if (p >= 0) places[p] = 'keyboard' }
-    if (places[wheel] === null) wheel = 0
+    if (places[wheel] === null || !take) wheel = 0
     const all = []
     for (let p = 0; p < 4; ++p) {
       const s = nothing(held[p]), friend = far.get(places[p]), g = typeof places[p] === 'number' ? pads[places[p]] : null, there = p === 0 || places[p] !== null
@@ -61,16 +61,16 @@ export function input(press, log = () => {}, changed = {}, passed = () => {}) {
       if (there !== was[p]) { was[p] = there; log(`player ${p + 1} ${there ? `is here: ${friend?.name ?? g?.id ?? 'the keyboard'}` : 'left'}`) }
       all.push(friend ? [friend.state[0] | held[p], friend.state[1], friend.state[2], there] : [...bytes(s), there])
     }
-    if (turns) all.forEach(([buttons], p) => { // the others' buttons do nothing else meanwhile
+    if (turns && take) all.forEach(([buttons], p) => { // the others' buttons do nothing else meanwhile
       if (p === wheel || !(buttons & BUTTONS.triangle)) asking[p] = 0; else if (!asking[p]) asking[p] = last; else if (last - asking[p] >= TAKE) { asking[p] = 0; wheel = p; calm = false; passed(p) } })
-    if (!calm && !all[wheel][0]) calm = true // what took the wheel is not for the game
+    if (!calm && (!take || !all[wheel][0])) calm = true // what took the wheel is not for the game
     all[1][3] = second = all[1][3] || (stays && second)
     all.forEach((s, p) => press(p, ...(turns && (p || !calm) ? bytes(nothing()) : turns ? all[wheel].slice(0, 3) : s.slice(0, 3)), s[3]))
   }
   setInterval(step, 4)
   return {
     hold: (b, ms, player = own ? Math.max(0, places.indexOf('keyboard')) : 0) => { held[player] |= b; setTimeout(() => { held[player] &= ~b }, ms) },
-    relay: (is) => { turns = is }, stay: (is) => { stays = is }, wheel: () => wheel, there: (p) => was[p],
+    relay: (is, may = true) => { turns = is; take = may }, stay: (is) => { stays = is }, wheel: () => wheel, there: (p) => was[p],
     apart: () => { own = !own }, change: mine.change,
     /** a friend far away: join(id, name) -> their player, 1 to 3, or -1 when there is no room; state as bytes() gives it; leave(id) */
     join: (id, name) => { const p = places.indexOf(null, 1); if (p < 0) return -1; const key = `far ${id}`; far.set(key, { name, state: bytes(nothing()) }); places[p] = key; return p },

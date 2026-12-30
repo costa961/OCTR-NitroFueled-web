@@ -49,7 +49,7 @@ async function run() {
   const shape = shaped(s, made); log(`page: screen ${screen.width}x${screen.height} x${devicePixelRatio}, picture ${shape ? shape.size.join('x') : '16:9'} at ${s.picture}, ${s.rate || 'no'} frames a second${s.rate ? '' : ' limit'}`)
   const game = live.game = await start({ net, online: signed, invited, files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), shape, volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
   const pad = live.input = input(game.press, log, s, () => two?.look()), far = session({ live, log })
-  const two = made?.options?.coop ? adventure({ game, input: pad, wanted: () => load().coop, say: (text) => { log(`adventure: ${text}`); notice(text, 8); far.on()?.tell({ say: text }) } }) : null
+  const two = made?.options?.coop ? adventure({ game, input: pad, wanted: () => load().coop, turns: () => load().turns, say: (text) => { log(`adventure: ${text}`); notice(text, 8); far.on()?.tell({ say: text }) } }) : null
   // a controller does not always count as somebody being there: the screen stays on while this page is in view
   const awake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(() => log('page: the screen stays on')).catch((e) => log(`page: the screen may go off: ${e.message}`)) }
   awake(); document.addEventListener('visibilitychange', awake)

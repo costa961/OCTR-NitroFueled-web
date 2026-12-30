@@ -34,8 +34,9 @@
   <label class="setting">Season event <select id="event"><option value="0">None</option><option value="1">Spooky: ghosts from the crates</option><option value="2">Golden Wumpa fruit from the crates</option></select></label>
   <label class="switch">Everything unlocked <input type="checkbox" role="switch" id="unlock"></label>
   <label class="switch">Adventure for two <input type="checkbox" role="switch" id="coop"></label>
+  <label class="switch">Where only one can play, take turns <input type="checkbox" role="switch" id="turns"></label>
   <p class="note">Racers, karts, skins and tracks of the game, also those of the Pit Stop, which needs the servers of a game online. What you win meanwhile is saved as usual: export your saves first. From the native port, whose mods they are.</p>
-  <p class="note">Adventure for two: with a second controller, or a friend of an online session, trophy races and cups are for two, in split screen, and the better of you counts. In the rest you take turns: hold triangle to take the wheel. All that is won is player 1's.</p>
+  <p class="note">Adventure for two: with a second controller, or a friend of an online session, trophy races, CTR challenges and cups are for two, in split screen, and the better of you counts. In the rest you take turns: hold triangle to take the wheel; or, with that switched off, player 1 drives. All that is won is player 1's.</p>
   <div class="bar"><button class="done">Done</button></div></dialog>
 <dialog id="session"><h2>Play online with friends</h2>
   <p class="note">One game, yours: your browser sends the picture and the sound to up to three friends, and their controllers are players 2 to 4 of your split screen. They need neither the game nor a fast computer, only your link.</p>
@@ -51,6 +52,7 @@
   <label class="setting">Volume <input type="range" id="volume-now" min="0" max="100" step="5"></label>
   <label class="switch">Frame rate counter <input type="checkbox" role="switch" id="counter-now"></label>
   <label class="switch" title="From the next race on">Adventure for two <input type="checkbox" role="switch" id="coop-now"></label>
+  <label class="switch">Where only one can play, take turns <input type="checkbox" role="switch" id="turns-now"></label>
   <div class="row"><button id="controls-now" class="other">Controls</button><button id="session-now" class="other">Online session</button></div>
   <button id="logs-now" class="link">Download logs</button>
   <div class="bar"><button id="menu" class="other">Leave the game</button><button class="done">Go on playing</button></div></dialog>

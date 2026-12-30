@@ -1077,8 +1077,8 @@ HOOKS = {0x13c9e40: ('hook_clear', '554889e54157415641554154534883'), 0x13cb1c0:
 BEFORE = {0x9b1fc0: ('coop_load', '554889e54156534881ec300100004c8b35c350e5'), 0xfe17c0: ('coop_award', '554889e553504889fb4885f67443c683580d0000'),
           0xc2e400: ('', '554889e54157415641554154534883ec28488b05'), 0x94efa0: ('', '488b05314d16024885c07401c3554889e5534883'),
           0xc1d800: ('', '554889e5415741564154534883ec204c8b258298'), 0xbd5de0: ('', '554889e553504889fb488b3da8dced01488b07ff'),
-          0x9c52c0: ('', '554889e54157415641554154534883ec18488b1d'), 0xf34420: ('coop_over', '488b054907ba014c8b40104d85c07405f041ff40'),
-          0xff2310: ('', '554889e5415741564154534989fc418a9c248c00'), 0xff32d0: ('', '554889e54157415653504989fe41807e40000f85')}
+          0x9c52c0: ('', '554889e54157415641554154534883ec18488b1d'), 0xf351a0: ('coop_arrival', '554889e5415741564154534889f34989fee8ea9d'),
+          0xa1c270: ('coop_karts', '554889e54157415641554154534883ec284c8b3d')}
 coop = lambda image: all(image.startswith(bytes.fromhex(begins), a) for a, (_, begins) in BEFORE.items())
 # numbers of the engine that suit the console's processor, not a computer's: where, what is there, what it becomes
 PATCHES = [(0x14e610d, 'b807000000', 'b818000000'),   # Core/@archiveNumWorkItems, blocks of an archive in hand: 7 -> 24
