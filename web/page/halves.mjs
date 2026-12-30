@@ -30,3 +30,11 @@ export function split() {
     /** a new picture, with so many players in it */
     next(sharing) { two = sharing === 2; more = sharing > 2; menu = wide; wide = panels = false } }
 }
+/** the letters taken in a CTR challenge, which the game shows in the first player's half, over the fruit. at: the part of the picture one takes, or
+ *  null; own: each player has a picture of their own -> where to, as above and how much higher, or null to leave it (in the results they are elsewhere) */
+export function letters(at, own) {
+  if (!at) return null
+  const wide = own ? 2 : 1, x = (at[0] + at[2]) / 2 * wide, y = (at[1] + at[3]) / 2, T = 0.33 // where the middle one is, to the left
+  if (Math.abs(x + T) > 0.17 || y < 0.4) return null
+  return own ? [[1, T / 2 - 0.5, -1, 0], [1, T / 2 + 0.5, 0, 1]] : [[1, T, -1, 1, -y / 3]] // at the top of each picture; or below the fruit, between the two halves
+}

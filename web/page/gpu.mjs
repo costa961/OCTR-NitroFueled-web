@@ -1,7 +1,7 @@
 // The renderer: empties the queue of draws (web/recomp/gfx.h) with WebGPU. It follows the native port's Direct3D 11
 // engine (gpu/shim/d3d11/renderer.cpp and texture.cpp, FrankHUN88453's port, MIT): surfaces are known by the console's
 // address, textures by their descriptor, and what the program rewrites in memory is noticed by looking at samples of it.
-import { split } from './halves.mjs'
+import { split, letters } from './halves.mjs'
 import { readPack, program, expanded, compares } from './shaders.mjs'
 
 const DRAW = 1, CLEAR = 2, COPY = 3, FLIP = 4
@@ -99,8 +99,9 @@ function memo(bits) {
 }
 
 /** memory: the program's; at: where gfx.h's queue is; tools: the module's detile_micro, macro_size, detile_macro and sample,
- *  and scratch(bytes), memory of the renderer's own; view, each: settings.mjs, shaped() */
-export async function renderer({ memory, at, pack, canvas, view, each, tools, log = console.log, lost }) {
+ *  and scratch(bytes), memory of the renderer's own; view, each: settings.mjs, shaped();
+ *  coop: where coop.c tells how many play the adventure */
+export async function renderer({ memory, at, pack, canvas, view, each, coop, tools, log = console.log, lost }) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (!adapter) throw new Error('this browser has no WebGPU here')
   const { vendor, architecture, description } = adapter.info ?? {}; log(`graphics: ${[vendor, architecture, description].filter(Boolean).join(' ')}`)
@@ -119,7 +120,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, tools, lo
 
   /* ---- the program's memory ---- */
   let u8 = new Uint8Array(memory.buffer), u32 = new Uint32Array(memory.buffer), f32 = new Float32Array(memory.buffer), i32 = new Int32Array(memory.buffer)
-  const ONE = 0x3f800000, WHOLE = [-1, -1, 1, 1], halves = each && split()
+  const LETTERS = /^VfxGradientRemap_(?!0f55897f)/, ONE = 0x3f800000, WHOLE = [-1, -1, 1, 1], halves = each && split()
   /** how many players share the picture (the engine's own count: only the copy of the game with coop.c is asked) */
   const sharing = () => { const at = Number(new DataView(memory.buffer).getBigUint64(VIEWS, true)); return at ? u32[(at + 0x230) / 4] : 1 }
   const views = () => { if (u8.buffer !== memory.buffer) { u8 = new Uint8Array(memory.buffer); u32 = new Uint32Array(memory.buffer); f32 = new Float32Array(memory.buffer); i32 = new Int32Array(memory.buffer) } }
@@ -414,9 +415,9 @@ export async function renderer({ memory, at, pack, canvas, view, each, tools, lo
    *  constants: its matrix first; w: the words of its vertices' stream */
   function reaches(constants, w, offset, n) { const [x0, y0, x1, y1] = extent(constants, w, offset, n) ?? WHOLE; return Math.max(x1 - x0, y1 - y0) >= 0.4 ? 1 : 0 }
   /** the part of the picture a panel takes, -1 to 1: [left, bottom, right, top], or null when it is not easy to tell */
-  function extent(constants, w, offset, n) {
-    if (n > 1024 || u32[constants] !== 0 || u32[constants + 1] < 16) return null
-    const m = constants + 2, start = u32[w] + u32[w + 1] * 2 ** 32 + u32[w + 3] + offset, stride = u32[w + 4]; if (start % 4 || stride % 4 || !readable(start, n * stride + 12)) return null
+  function extent(constants, w, offset, n, skip = 0) { // skip: the numbers before the matrix
+    if (n > 1024 || u32[constants] !== 0 || u32[constants + 1] < 16 + skip) return null
+    const m = constants + 2 + skip, start = u32[w] + u32[w + 1] * 2 ** 32 + u32[w + 3] + offset, stride = u32[w + 4]; if (start % 4 || stride % 4 || !readable(start, n * stride + 12)) return null
     const low = [1e9, 1e9], high = [-1e9, -1e9]
     for (let i = 0; i < n; ++i) {
       const v = (start + i * stride) / 4, to = (k) => f32[m + k] * f32[v] + f32[m + 4 + k] * f32[v + 1] + f32[m + 8 + k] * f32[v + 2] + f32[m + 12 + k], by = to(3)
@@ -578,6 +579,8 @@ export async function renderer({ memory, at, pack, canvas, view, each, tools, lo
       if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)); if (!places.length) return }
       else if (!useDepth || !(dctl & 2)) places = halves.beside()
     } else if (gui && each) { info32[I + 45] = ONE; info32[I + 46] = 0 } else if (gui) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
+    // the letters of a CTR challenge for two, which the game lays out for one: where both see them, off the first player's fruit
+    if (coop && u32[coop / 4 + 1] === 2 && LETTERS.test(vs.name) && width === (each ? each.size[0] : canvas.width)) places = letters(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1, 32), !!each) ?? places
     let g1 = null
     if (gs) {
       const entries = []
@@ -625,9 +628,9 @@ export async function renderer({ memory, at, pack, canvas, view, each, tools, lo
     if (places) {
       if (indexed) pass.setIndexBuffer(ibuf, format, ioffset)
       const top = upTo(vy, vh), numbers = new Float32Array(info32.buffer)
-      places.forEach(([by, to, low, high], i) => { // the same draw in each half, with numbers of its own
+      places.forEach(([by, to, low, high, up = 0], i) => { // the same draw in each half, with numbers of its own
         let at = base; if (i) { at = info.at; info.at += INFO; info32.copyWithin(at / 4, I, I + 128) }
-        if (gui) { numbers[at / 4 + 45] = by; numbers[at / 4 + 46] = to } else pass.setViewport(vx + to * vw / 2, top, Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
+        if (gui) { numbers[at / 4 + 45] = by; numbers[at / 4 + 46] = to } else pass.setViewport(vx + to * vw / 2, top - up * vh / 2, Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
         const px = (x) => Math.round((x + 1) / 2 * width), cut = (x) => (gui ? px((x / width * 2 - 1) * by + to) : x + Math.round(to * vw / 2))
         const l = Math.max(px(low), scissorOn ? Math.min(width, cut(x0)) : 0), r = Math.min(px(high), scissorOn ? Math.max(0, cut(x1)) : width); if (r <= l) return
         pass.setScissorRect(l, y0, r - l, y1 - y0); pass.setBindGroup(0, drawGroup, [at]); if (useDepth && dctl & 1) pass.setStencilReference([sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4) ? masks >>> 24 : masks & 255)

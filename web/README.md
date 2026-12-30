@@ -79,9 +79,10 @@ server; `CTR_ICE_SERVERS` names others, or a TURN relay for networks that let no
 *Extras*, *Adventure for two* (also F9, from the next race on), with a second controller or a friend of an online session, in the
 European 1.21 version only:
 
-- Trophy races, CTR challenges and cups are for two, in split screen: the second player has a copy of your character, in a green
-  kart (red if yours is green), in the place of one of the computer's. The better placed of the two counts, and the letters C, T
-  and R are for both, whoever takes them.
+- Trophy races, CTR challenges, races with a boss and cups are for two, in split screen: the second player has a copy of your
+  character, in a green kart (red if yours is green), in the place of one of the computer's, or next to the boss. The better placed
+  of the two counts, and the letters C, T and R are for both, whoever takes them. A race with a boss is over as soon as the boss or
+  one of you arrives.
 - All the rest is for one, and you take turns: hold triangle (V on the keyboard) for half a second to take the wheel. With
   *Where only one can play, take turns* off, player 1 always drives.
 - What is won is player 1's, in player 1's saved game.
@@ -122,8 +123,7 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
 ## Not there yet
 
-- Adventure for two: the cups have not been tried in the game. The letters of a CTR challenge are shown in player 1's half only,
-  over the fruit; a friend who sees only their own picture does not see them.
+- Adventure for two: the cups have not been tried in the game. Of the bosses, only Ripper Roo has.
 - In the game's online mode: voices, and the native port's own playlists and ranking.
 - What the native port itself adds to the game while it runs (more race modes, replays, the free camera).
 - Something new on the screen may appear a moment late, or cause a short pause, the first time, while the browser prepares it.

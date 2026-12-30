@@ -1,6 +1,6 @@
 // node halves_test.mjs    one picture for each of two players: where the game's panels go (their places are a race's, as the game drew it)
 import assert from 'node:assert/strict'
-import { split } from '../page/halves.mjs'
+import { split, letters } from '../page/halves.mjs'
 import { shaped } from '../page/settings.mjs'
 const h = split(), at = (...panel) => h.panel(panel).map(([by, to, low, high]) => [low, high, ...[panel[0], panel[2]].map((x) => +(x * by + to).toFixed(3))])
 assert.deepEqual(h.region(0), h.region(1)); assert.deepEqual(at(-1, -1, 1, 1), [[-1, 1, -0.5, 0.5]]); assert.equal(h.beside(), null) // one picture: its middle, for both
@@ -15,4 +15,9 @@ assert.deepEqual(at(0, -2, 0, 2), []); assert.equal(h.beside().length, 2)
 at(-1, -1.02, 1, -0.77); h.next(2); assert.deepEqual(at(0.29, -0.24, 0.73, 0.01), [[-1, 0, -0.355, -0.135], [0, 1, 0.645, 0.865]]) // a menu is for both
 h.next(2); h.next(2); assert.equal(at(0.29, -0.24, 0.73, 0.01).length, 1); h.next(4); assert.deepEqual(h.region(1), [0, 1])
 const s = shaped({ each: true, picture: '1080', shape: '4:3' }, { options: { picture: [1, 2, 3], coop: [1] } }); assert.equal(s.size[0], 2 * s.shown[0]); assert.equal(s.size[1], s.shown[1]); assert.ok(Math.abs(s.shown[0] / s.shown[1] - 16 / 9) < 0.02)
+// the letters of a CTR challenge, where the game puts C, T and R: in 16:9, in 4:3 and in a picture for each
+for (const [low, high] of [[0.677, 0.908], [0.508, 0.681]]) { const to = [[-0.489, -0.359], [-0.395, -0.265], [-0.298, -0.168]].map(([l, r]) => { const [[by, x, , , up]] = letters([l, low, r, high], false); return [l * by + x, r * by + x, low + up] })
+  assert.ok(Math.abs(to[0][0] + to[2][1]) < 0.02); assert.ok(to.every(([, , y]) => y < low - 0.1 && y > 0.25)) } // in the middle, lower
+const both = [-0.245, -0.149].map((l) => letters([l, 0.677, l + 0.066, 0.908], true)); assert.ok(both.every((b) => b.length === 2)); assert.ok(both[0][0][1] - 0.245 > -0.6 && both[1][0][1] - 0.083 < -0.4) // each in the middle of their own
+assert.equal(letters([0.4, 0.5, 0.5, 0.6], false), null); assert.equal(letters(null, true), null)
 console.log('halves: all good')
