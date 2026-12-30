@@ -1,6 +1,7 @@
 // The renderer: empties the queue of draws (web/recomp/gfx.h) with WebGPU. It follows the native port's Direct3D 11
 // engine (gpu/shim/d3d11/renderer.cpp and texture.cpp, FrankHUN88453's port, MIT): surfaces are known by the console's
 // address, textures by their descriptor, and what the program rewrites in memory is noticed by looking at samples of it.
+import { split } from './halves.mjs'
 import { readPack, program, expanded, compares } from './shaders.mjs'
 
 const DRAW = 1, CLEAR = 2, COPY = 3, FLIP = 4
@@ -69,11 +70,12 @@ const descriptor = (w, at) => { // the console's texture descriptor (T#)
     first: d >>> 12 & 15, last: d >>> 16 & 15, tiling: d >>> 20 & 31, pow2: d >>> 25 & 1, type: d >>> 28, pitch: (e >>> 13 & 0x3fff) + 1, firstLayer: f & 0x1fff, lastLayer: f >>> 13 & 0x1fff }
 }
 
+const VIEWS = 0x20000000 + 0x2a7f420 // the engine's, of the European 1.21
 const BLIT = `@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var<uniform> area: vec4f;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0); }
 @fragment fn copy(@builtin(position) p: vec4f) -> @location(0) vec4f { return textureLoad(t, vec2i(floor(p.xy) + area.xy), 0); }
-fn seen(at: vec2f, size: vec2f) -> vec3f { // the picture at a pixel of one of another size: the mean of four places in what it covers
-  let s = vec2f(textureDimensions(t)) / size; let c = at * s; let o = s * 0.25;
+fn seen(at: vec2f, size: vec2f) -> vec3f { // the picture, or the part that starts at area.x and is area.y of its width, at a pixel of one of another size: the mean of four places in what it covers
+  let whole = vec2f(textureDimensions(t)); let s = whole * vec2f(select(area.y, 1.0, area.y == 0.0), 1.0) / size; let c = at * s + vec2f(area.x * whole.x, 0.0); let o = s * 0.25;
   return (textureLoad(t, vec2i(c - o), 0).rgb + textureLoad(t, vec2i(c + o), 0).rgb + textureLoad(t, vec2i(c + vec2f(o.x, -o.y)), 0).rgb + textureLoad(t, vec2i(c + vec2f(-o.x, o.y)), 0).rgb) * 0.25;
 }
 @fragment fn show(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(seen(p.xy, area.zw), 1.0); }
@@ -97,8 +99,8 @@ function memo(bits) {
 }
 
 /** memory: the program's; at: where gfx.h's queue is; tools: the module's detile_micro, macro_size, detile_macro and sample,
- *  and scratch(bytes), memory of the renderer's own */
-export async function renderer({ memory, at, pack, canvas, view, tools, log = console.log, lost }) {
+ *  and scratch(bytes), memory of the renderer's own; view, each: settings.mjs, shaped() */
+export async function renderer({ memory, at, pack, canvas, view, each, tools, log = console.log, lost }) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
   if (!adapter) throw new Error('this browser has no WebGPU here')
   const { vendor, architecture, description } = adapter.info ?? {}; log(`graphics: ${[vendor, architecture, description].filter(Boolean).join(' ')}`)
@@ -117,6 +119,9 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
 
   /* ---- the program's memory ---- */
   let u8 = new Uint8Array(memory.buffer), u32 = new Uint32Array(memory.buffer), f32 = new Float32Array(memory.buffer), i32 = new Int32Array(memory.buffer)
+  const ONE = 0x3f800000, WHOLE = [-1, -1, 1, 1], halves = each && split()
+  /** how many players share the picture (the engine's own count: only the copy of the game with coop.c is asked) */
+  const sharing = () => { const at = Number(new DataView(memory.buffer).getBigUint64(VIEWS, true)); return at ? u32[(at + 0x230) / 4] : 1 }
   const views = () => { if (u8.buffer !== memory.buffer) { u8 = new Uint8Array(memory.buffer); u32 = new Uint32Array(memory.buffer); f32 = new Float32Array(memory.buffer); i32 = new Int32Array(memory.buffer) } }
   const readable = (a, n) => a >= 65536 && a + n <= u8.length
   const S = at / 4, ring = Number(new BigUint64Array(memory.buffer, at + 16, 1)[0]) / 4, ringWords = u32[S + 6]
@@ -311,7 +316,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
 
   /* ---- programs, layouts, pipelines ---- */
   const modules = new Map(), layouts = new Map(), pipelines = new Map(), groups = new Map()
-  const module = (e, key, options) => { let m = modules.get(key); if (!m) { m = device.createShaderModule({ code: program(e, { ...options, view }), label: e.name }); modules.set(key, m) } return m }
+  const module = (e, key, options) => { let m = modules.get(key); if (!m) { m = device.createShaderModule({ code: program(e, { ...options, view, each: !!each }), label: e.name }); modules.set(key, m) } return m }
   function groupLayout(e, kinds, stage) {
     const known = (e.layouts ??= { vs: {}, ps: {} })[stage], key = Object.entries(kinds).join(); let l = known[key]
     if (l) return l
@@ -407,15 +412,17 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
   }
   /** whether a panel is large and reaches an edge of the picture: a background, a band or a fade, not a portrait that slides out.
    *  constants: its matrix first; w: the words of its vertices' stream */
-  function reaches(constants, w, offset, n) {
-    if (n > 256 || u32[constants] !== 0 || u32[constants + 1] < 16) return 1
-    const m = constants + 2, start = u32[w] + u32[w + 1] * 2 ** 32 + u32[w + 3] + offset, stride = u32[w + 4]; if (start % 4 || stride % 4 || !readable(start, n * stride + 12)) return 1
+  function reaches(constants, w, offset, n) { const [x0, y0, x1, y1] = extent(constants, w, offset, n) ?? WHOLE; return Math.max(x1 - x0, y1 - y0) >= 0.4 ? 1 : 0 }
+  /** the part of the picture a panel takes, -1 to 1: [left, bottom, right, top], or null when it is not easy to tell */
+  function extent(constants, w, offset, n) {
+    if (n > 1024 || u32[constants] !== 0 || u32[constants + 1] < 16) return null
+    const m = constants + 2, start = u32[w] + u32[w + 1] * 2 ** 32 + u32[w + 3] + offset, stride = u32[w + 4]; if (start % 4 || stride % 4 || !readable(start, n * stride + 12)) return null
     const low = [1e9, 1e9], high = [-1e9, -1e9]
     for (let i = 0; i < n; ++i) {
       const v = (start + i * stride) / 4, to = (k) => f32[m + k] * f32[v] + f32[m + 4 + k] * f32[v + 1] + f32[m + 8 + k] * f32[v + 2] + f32[m + 12 + k], by = to(3)
       for (let k = 0; k < 2; ++k) { const x = to(k) / by; low[k] = Math.min(low[k], x); high[k] = Math.max(high[k], x) }
     }
-    return Math.max(high[0] - low[0], high[1] - low[1]) >= 0.4 ? 1 : 0
+    return [...low, ...high]
   }
   /* ---- one draw ---- */
   /** what a program reads, in the queue's order: textures, then samplers; the slots from 16 up are not the engine's */
@@ -487,7 +494,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     let readOnly = false; if (useDepth) for (const st of [a, b]) if (st) for (const r of st.found) if (r.surface === useDepth) readOnly = true
     /* pipeline */
     const bias = (setup >>> 11 & 3) && (rasterLow || rasterHigh)
-    const back = !!view && n === 6 && vs.name.startsWith('Unlit_') // perhaps the wall behind a menu's kart
+    const back = !!view && !each && n === 6 && vs.name.startsWith('Unlit_') // perhaps the wall behind a menu's kart
     let m = 0; const put = (v) => { words[m++] = v }
     put(input.id); put(u32[k + 3]); put(gs ? gs.index : -1); put(prim << 8 | isize); put(a.kinds); put(b ? b.kinds : 0); put(useDepth ? formatNumber(useDepth.format) : 0); put(blend); put(mask); put(setup & 0x1807 | (readOnly ? 1 << 30 : 0) | (back ? 1 << 29 : 0))
     put(bias ? rasterLow : 0); put(bias ? rasterHigh : 0); put(dctl & 0x7007f7); put(masks & 0xffff00); put(sops); put(colors.length); for (let i = 0; i < colors.length; ++i) put(colors[i] ? formatNumber(colors[i].format) : 0); for (const v of strides) put(v)
@@ -527,7 +534,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     }
     /* room for this draw's data, or the batch goes out first */
     let bytes = gs ? 65536 : 0; for (const st of [a, b]) if (st) for (let p = st.constants; u32[p] !== 0xffffffff; p += 2 + u32[p + 1]) bytes += align(u32[p + 1] * 4, 16)
-    if (room(cb, bytes, 16) < 0 || room(info, INFO, INFO) < 0 || ib.at + n * 8 + 16 > ib.bytes || vb.at > vb.bytes * 0.75) flush()
+    if (room(cb, bytes, 16) < 0 || room(info, 4 * INFO, INFO) < 0 || ib.at + n * 8 + 16 > ib.bytes || vb.at > vb.bytes * 0.75) flush()
     /* constants */
     const base = room(info, INFO, INFO), I = base / 4; info.at = base + INFO; info32.fill(0, I, I + 128)
     for (const st of [a, b]) if (st) {
@@ -566,7 +573,11 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
       if (offset % 4) { tell('unaligned', `unaligned vertices (${vs.name})`); return }
       fed.push(gpu); at.push(offset)
     }
-    if (view && vs.name.startsWith('Gui')) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
+    const gui = !!view && vs.name.startsWith('Gui'); let places = null
+    if (each && width === each.size[0] && height === each.size[1]) {
+      if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)); if (!places.length) return }
+      else if (!useDepth || !(dctl & 2)) places = halves.beside()
+    } else if (gui && each) { info32[I + 45] = ONE; info32[I + 46] = 0 } else if (gui) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
     let g1 = null
     if (gs) {
       const entries = []
@@ -611,6 +622,19 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     pass.setViewport(vx, upTo(vy, vh), Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
     let x0 = 0, y0 = 0, x1 = width, y1 = height
     if (scissorOn) { const w = i32[X + 2], h = i32[X + 3], y = height - i32[X + 1] - h; x0 = Math.min(width, Math.max(0, i32[X])); y0 = Math.min(height, Math.max(0, y)); x1 = Math.min(width, Math.max(x0, i32[X] + w)); y1 = Math.min(height, Math.max(y0, y + h)) }
+    if (places) {
+      if (indexed) pass.setIndexBuffer(ibuf, format, ioffset)
+      const top = upTo(vy, vh), numbers = new Float32Array(info32.buffer)
+      places.forEach(([by, to, low, high], i) => { // the same draw in each half, with numbers of its own
+        let at = base; if (i) { at = info.at; info.at += INFO; info32.copyWithin(at / 4, I, I + 128) }
+        if (gui) { numbers[at / 4 + 45] = by; numbers[at / 4 + 46] = to } else pass.setViewport(vx + to * vw / 2, top, Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
+        const px = (x) => Math.round((x + 1) / 2 * width), cut = (x) => (gui ? px((x / width * 2 - 1) * by + to) : x + Math.round(to * vw / 2))
+        const l = Math.max(px(low), scissorOn ? Math.min(width, cut(x0)) : 0), r = Math.min(px(high), scissorOn ? Math.max(0, cut(x1)) : width); if (r <= l) return
+        pass.setScissorRect(l, y0, r - l, y1 - y0); pass.setBindGroup(0, drawGroup, [at]); if (useDepth && dctl & 1) pass.setStencilReference([sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4) ? masks >>> 24 : masks & 255)
+        if (indexed) pass.drawIndexed(count_, 1, first); else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : n)
+      })
+      count.draws = (count.draws ?? 0) + places.length; return
+    }
     if (view && scissorOn && vs.name.startsWith('Gui')) { // it goes with the panels, moved in shaders.mjs
       const moved = (v, low, size, by) => (v <= low + 1 || v >= low + size - 1 ? v : Math.round(low + size / 2 + (v - low - size / 2) * by)), top = upTo(vy, vh)
       x0 = moved(x0, vx, vw, view[0]); x1 = moved(x1, vx, vw, view[0]); y0 = moved(y0, top, vh, view[1]); y1 = moved(y1, top, vh, view[1])
@@ -682,7 +706,7 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
     const f = far; if (f && performance.now() - f.sent < 14) return null // no more than sixty a second
     if (!f || !f.free.length || Atomics.load(f.waiting, 0) > 2) return null // the encoder is behind: this one is left out
     f.sent = performance.now(); const buffer = f.free.pop(), timestamp = performance.now() * 1000
-    through('video', surfaceView(s, '2d', untyped(s.format)), false, f.texture.createView(), 'r8unorm', [0, 0, f.w, f.h])
+    through('video', surfaceView(s, '2d', untyped(s.format)), false, f.texture.createView(), 'r8unorm', [...(each ? halves.region(1) : [0, 0]), f.w, f.h])
     commands().copyTextureToBuffer({ texture: f.texture }, { buffer, bytesPerRow: f.row }, f.size)
     return () => buffer.mapAsync(GPUMapMode.READ).then(() => {
       if (far !== f) return buffer.destroy()
@@ -697,14 +721,14 @@ export async function renderer({ memory, at, pack, canvas, view, tools, log = co
   function flip(k) {
     const base = u32[k + 2] + u32[k + 3] * 2 ** 32, s = surfaces.get(base)
     endPass()
-    if (s && context) through('show', surfaceView(s, '2d', untyped(s.format)), false, context.getCurrentTexture().createView(), screenFormat, [0, 0, canvas.width, canvas.height])
+    if (s && context) through('show', surfaceView(s, '2d', untyped(s.format)), false, context.getCurrentTexture().createView(), screenFormat, [...(each ? halves.region(0) : [0, 0]), canvas.width, canvas.height])
     else if (!s) tell(`flip ${base}`, `the screen shows ${base.toString(16)}, where nothing was drawn`)
     const sent = s && sendPicture(s); let picture = null
     if (s && wantPicture && untyped(s.format).startsWith('rgba8')) {
       const row = align(s.w * 4, 256), buffer = device.createBuffer({ size: row * s.h, usage: U.COPY_DST | U.MAP_READ }); picture = { buffer, row, w: s.w, h: s.h, done: wantPicture }; wantPicture = null
       commands().copyTextureToBuffer({ texture: s.texture }, { buffer, bytesPerRow: row }, [s.w, s.h])
     }
-    flush(); sent?.(); ++frame; ++shown
+    flush(); sent?.(); ++frame; ++shown; if (each) halves.next(sharing())
     const now = performance.now(); ++unfinished; queue.onSubmittedWorkDone().then(() => { behind = Math.max(behind, performance.now() - now); --unfinished; caughtUp?.() })
     if (picture) picture.buffer.mapAsync(GPUMapMode.READ).then(() => picture.done(picture.w, picture.h, picture.row, new Uint8Array(picture.buffer.getMappedRange()).slice()))
     if (frame % 128 === 0) evict()

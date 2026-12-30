@@ -1,7 +1,7 @@
 // What the player chose, remembered by this browser, and the numbers the program reads before it starts
 // (web/recomp/boot_services.h, settings[]; web/recomp/options.py says what each does).
 const KEY = 'ctr-settings'
-const DEFAULTS = { language: 'auto', rate: 60, counter: false, full: false, intros: false, volume: 100, picture: '1080', blur: true, unlock: false, event: 0, shape: 'auto', keys: {}, pads: {}, name: '', net: false, nick: '', quality: '720' }
+const DEFAULTS = { language: 'auto', rate: 60, counter: false, full: false, intros: false, volume: 100, picture: '1080', blur: true, unlock: false, event: 0, shape: 'auto', keys: {}, pads: {}, name: '', net: false, nick: '', quality: '720', coop: false, own: true }
 export function load() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return { ...DEFAULTS } } }
 export function save(changes) { const all = { ...load(), ...changes }; try { localStorage.setItem(KEY, JSON.stringify(all)) } catch { /* not kept */ } return all }
 
@@ -28,6 +28,8 @@ export const SHAPES = { auto: 0, '5:4': 5 / 4, '4:3': 4 / 3, '3:2': 3 / 2, '16:1
  *  and view[1] times as high, and more of the track around it */
 export function shaped(s, made, { width, height } = globalThis.screen ?? { width: 16, height: 9 }, dots = globalThis.devicePixelRatio ?? 1) {
   if (!made?.options?.picture?.includes(3)) return null
+  if (s.each && made.options.coop) { // two players, each with a whole 16:9 picture of their own: one twice as wide, of which each sees a half (halves.mjs)
+    const area = 1920 * 1080 * (PICTURES[s.picture]?.[1] ?? 1) ** 2, w = eight(Math.sqrt(area / 2 * WIDE)), h = eight(w / WIDE); return { size: [2 * w, h], shown: [w, h], view: [0.5, 1] } }
   const ratio = Math.min(32 / 9, Math.max(5 / 4, SHAPES[s.shape] || width / height)); if (Math.abs(ratio / WIDE - 1) < 0.02) return null
   const area = 1920 * 1080 * (PICTURES[s.picture]?.[1] ?? 1) ** 2, own = [width * dots, height * dots].map(Math.round)
   // as many points as the 16:9 picture has, or exactly the screen's when they are nearly as many

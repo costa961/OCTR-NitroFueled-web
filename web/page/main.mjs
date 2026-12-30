@@ -4,6 +4,7 @@ import { start } from './game.mjs'
 import { input, BUTTONS, ACTIONS, typing, fullscreen } from './input.mjs'
 import { menu } from './menu.mjs'
 import { session } from './session.mjs'
+import { adventure } from './coop.mjs'
 import { load, save, numbers, shaped, INTROS } from './settings.mjs'
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), box = $('log'), lines = [], t0 = performance.now(), live = {}
 let keep = () => {}
@@ -32,7 +33,7 @@ async function run() {
   if (test && q.has('set')) save(JSON.parse(q.get('set')))
   box.hidden = true; const m = menu({ made, served, sizes: list, times, addons: addons ?? [], server, mods, live }); keep = m.keep
   const { files, addons: owned, online, context } = served && test && !q.has('menu') ? (($('start').hidden = true), { addons: addons ?? [] }) : await m.chosen
-  help(); $('help').hidden = false; box.hidden = !test; const s = load()
+  help(); $('help').hidden = false; box.hidden = !test; const s = load(); s.each ||= !!online && s.own // for two, each with their own picture
   const silent = (is) => { box.hidden = !is; log(is ? 'The game has not answered for half a minute. If it stays like this, reload the page: what the game had saved is kept.' : 'The game answers again.') }
   let before = 0, at = 0; $('counter').hidden = !s.counter
   const shown = (n) => { const t = performance.now(); if (at) $('counter').textContent = `${Math.round((n - before) * 1000 / (t - at))} FPS`; before = n; at = t }
@@ -47,7 +48,8 @@ async function run() {
   const invited = (from) => notice(`${from.name} invites you to their race.`, 60, () => live.game.join(from))
   const shape = shaped(s, made); log(`page: screen ${screen.width}x${screen.height} x${devicePixelRatio}, picture ${shape ? shape.size.join('x') : '16:9'} at ${s.picture}, ${s.rate || 'no'} frames a second${s.rate ? '' : ' limit'}`)
   const game = live.game = await start({ net, online: signed, invited, files, addons: owned, sizes: list, times, came: (share) => { $('came').textContent = share < 1 ? ` ${Math.floor(share * 100)}% of the program is here.` : '' }, without: s.intros ? [] : INTROS, canvas: $('screen'), log, test, silent, ask, shown, context, settings: numbers(s, made), shape, volume: s.volume / 100, stopped: () => { box.hidden = false; if (test) console.log('DONE') } })
-  const pad = live.input = input(game.press, log, s), far = session({ live, log })
+  const pad = live.input = input(game.press, log, s, () => two?.look()), far = session({ live, log })
+  const two = made?.options?.coop ? adventure({ game, input: pad, wanted: () => load().coop, say: (text) => { log(`adventure: ${text}`); notice(text, 8); far.on()?.tell({ say: text }) } }) : null
   // a controller does not always count as somebody being there: the screen stays on while this page is in view
   const awake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then(() => log('page: the screen stays on')).catch((e) => log(`page: the screen may go off: ${e.message}`)) }
   awake(); document.addEventListener('visibilitychange', awake)
@@ -70,7 +72,7 @@ async function run() {
   let n = 0, every = 0
   const shoot = async () => { const p = await game.picture(), c = new OffscreenCanvas(p.w, p.h), i = new ImageData(p.w, p.h); for (let y = 0; y < p.h; ++y) i.data.set(p.bytes.subarray(y * p.row, y * p.row + p.w * 4), y * p.w * 4); for (let k = 3; k < i.data.length; k += 4) i.data[k] = 255; c.getContext('2d').putImageData(i, 0, 0); await send(`frame${n++}.png`, await c.convertToBlob()) }
   // for a test driven from outside: go('cross right:900 _:500 cross') presses in turn (milliseconds), shoot() takes a picture
-  Object.assign(window, { shoot, accept: () => accept?.(), memory: game.memory, pad, far, calls: () => [...new Int32Array(game.calls)].join(' '), lose: () => game.lose(), stop: () => game.stop('asked to stop'), apart: () => pad.apart(),
+  Object.assign(window, { shoot, accept: () => accept?.(), memory: game.memory, pad, far, two, coop: game.coop, calls: () => [...new Int32Array(game.calls)].join(' '), lose: () => game.lose(), stop: () => game.stop('asked to stop'), apart: () => pad.apart(),
     go: async (keys, player = 0) => { for (const k of keys.split(' ')) { const [name, ms] = k.split(':'); if (name !== '_') pad.hold(name.split('+').reduce((b, x) => b | BUTTONS[x], 0), +ms || 120, player); await new Promise((r) => setTimeout(r, (+ms || 120) + 180)) } log(`keys done: ${keys.slice(0, 60)}`) } })
   if (q.get('every') !== '0') every = setInterval(() => shoot().catch((e) => log(`picture: ${e}`)), (+q.get('every') || 5) * 1000)
   setTimeout(() => { clearInterval(every); game.stop('time is up') }, +q.get('test') * 1000)

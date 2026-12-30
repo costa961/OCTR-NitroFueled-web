@@ -56,7 +56,7 @@ def build(out, main='wasm.c', name='spike64.wasm', link=('--strip-all', '--initi
     table = max(h.stat().st_mtime for h in out.glob('*.h'))
 
     def fresh(source, o):
-        newest = max(source.stat().st_mtime, headers, table if source.name == main else 0)
+        newest = max(source.stat().st_mtime, headers, table if source.parent == HERE else 0)
         return source.suffix != '.cpp' and o.exists() and o.stat().st_mtime > newest  # the stamp has only C's options
 
     with concurrent.futures.ThreadPoolExecutor(COMPILERS) as pool:

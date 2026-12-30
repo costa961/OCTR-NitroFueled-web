@@ -48,11 +48,11 @@ function remote(sizes, times, say) {
 export function menu({ made, served, sizes, times, addons, server, mods, live }) {
   const start = $('start'), can = made?.options ?? {}; start.hidden = false
   const mine = controls((s) => live.input?.change(s))
-  bind('volume', 'volume'); bind('counter-on', 'counter'); const now = [bind('volume-now', 'volume', (s) => live.game?.volume(s.volume / 100)), bind('counter-now', 'counter', (s) => { $('counter').hidden = !s.counter })]
+  bind('volume', 'volume'); bind('counter-on', 'counter'); const now = [bind('volume-now', 'volume', (s) => live.game?.volume(s.volume / 100)), bind('counter-now', 'counter', (s) => { $('counter').hidden = !s.counter }), bind('coop-now', 'coop')]
   $('language').append(...languages(made?.title).map(([c, name]) => new Option(name, c))); const speak = $('language'); speak.value = language(load().language, made?.title); speak.onchange = () => save({ language: speak.value })
   $('picture').append(...Object.keys(PICTURES).map((p) => new Option(NAMES[p], p))); $('shape').append(...Object.keys(SHAPES).map((p) => new Option(p === 'auto' ? 'My screen\'s' : p, p))); $('quality').append(...Object.entries(QUALITY).map(([k, q]) => new Option(q[2], k)))
-  for (const [id, key] of [['full', 'full'], ['intros', 'intros'], ['picture', 'picture'], ['shape', 'shape'], ['rate', 'rate'], ['blur', 'blur'], ['event', 'event'], ['unlock', 'unlock'], ['quality', 'quality'], ['name', 'name']]) bind(id, key)
-  for (const [id, have] of [['picture', can.picture], ['shape', can.picture?.includes(3)], ['blur', can.blur], ['event', can.event], ['unlock', can.unlock]]) if (!have) { $(id).disabled = true; $(id).parentElement.title = 'This copy of the game was made without it: run web/build.py again' }
+  for (const [id, key] of [['full', 'full'], ['intros', 'intros'], ['picture', 'picture'], ['shape', 'shape'], ['rate', 'rate'], ['blur', 'blur'], ['event', 'event'], ['unlock', 'unlock'], ['quality', 'quality'], ['name', 'name'], ['coop', 'coop'], ['own', 'own']]) bind(id, key)
+  for (const [id, have] of [['picture', can.picture], ['shape', can.picture?.includes(3)], ['blur', can.blur], ['event', can.event], ['unlock', can.unlock], ['coop', can.coop], ['coop-now', can.coop], ['own', can.coop && can.picture?.includes(3)]]) if (!have) { $(id).disabled = true; $(id).parentElement.title = 'This copy of the game was made without it: run web/build.py again' }
   $('net-row').hidden = !server || mods?.online === false
   if (mods) { $('mods').hidden = false; $('mods').textContent = `Mods: ${mods.names.join(', ')}.${server && !mods.online ? ' One of them is for playing alone: the game\'s online mode is off.' : ''}` }
   if (server) {

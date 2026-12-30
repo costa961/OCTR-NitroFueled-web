@@ -89,20 +89,22 @@ export async function host({ name, canvas, track, sound, quality, rate = 60, pad
   return {
     code: me.code, count: () => friends.size, connections: () => [...friends.values()].map((f) => f.pc),
     friends: () => [...(over ? [over] : []), ...[...friends.values()].map((f) => `${f.player > 0 ? `Player ${f.player + 1}: ` : ''}${f.name}${f.text ? `, ${f.text}` : ''}${f.stats ? ` (${f.stats})` : ''}`)],
+    /** a message to each friend's page */
+    tell: (m) => { for (const f of friends.values()) if (f.channel.readyState === 'open') f.channel.send(JSON.stringify(m)) },
     close: () => { clearInterval(timer); for (const id of [...friends.keys()]) drop(id, 'the session is over'); box.close(); video.stop() } }
 }
 
 /** mine: input.mjs's devices(). say(text), stats(text). -> { close() } */
 export async function join({ code, name, video, mine, say, stats }) {
   const me = await post('join', { code, name }); if (me.refused) throw new Error(me.refused)
-  let pc = null, channel = null, way = null, over = false; const last = {}; say(`Waiting for ${me.host}'s game…`)
+  let pc = null, channel = null, way = null, over = false, who = ''; const last = {}; say(`Waiting for ${me.host}'s game…`)
   const box = mail(me.key, async (m) => {
     if (m.t === 'left') { over = true; pc?.close(); say(`${me.host} ended the session.`); return }
     if (m.t !== 'signal') return
     if (!m.data?.sdp) return way ? way.add(m.data?.candidate) : undefined
     pc = new RTCPeerConnection({ iceServers: me.iceServers }); way = addresses(pc); const media = new MediaStream(); video.srcObject = media
     pc.ontrack = ({ track, receiver }) => { media.addTrack(track); try { receiver.jitterBufferTarget = 0 } catch { /* the browser decides */ } video.play().catch(() => { video.muted = true; video.play(); say('Click the picture for the sound.') }) }
-    pc.ondatachannel = (e) => { channel = e.channel; channel.binaryType = 'arraybuffer'; channel.onmessage = ({ data }) => { const { player } = JSON.parse(data); say(player > 1 ? `You are player ${player} in ${me.host}'s game.` : 'The game has four players already: you are watching.') } }
+    pc.ondatachannel = (e) => { channel = e.channel; channel.binaryType = 'arraybuffer'; channel.onmessage = ({ data }) => { const { player, say: text } = JSON.parse(data); if (player !== undefined) who = player > 1 ? `You are player ${player} in ${me.host}'s game.` : 'The game has four players already: you are watching.'; say([who, text].filter(Boolean).join('\n')) } }
     pc.onicecandidate = ({ candidate }) => box.send({ candidate: candidate?.toJSON() ?? null })
     pc.onconnectionstatechange = () => { if (over) return; if (pc.connectionState === 'failed') say(`There is no direct way between your network and ${me.host}'s: the server needs a relay (TURN).`); if (pc.connectionState === 'disconnected') say('The connection is stalling…') }
     await pc.setRemoteDescription(m.data.sdp); await way.described()

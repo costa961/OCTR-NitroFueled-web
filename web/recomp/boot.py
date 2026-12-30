@@ -69,7 +69,7 @@ def boot_table(out):
     text = (f'#define TITLE_ID "{title(out)}"\nstatic const uint32_t APP_PARAMS[5]={{{",".join(map(str, params))}}};\n'
             f'#define NIMPORTS {len(rows)}\n#define STUBS UINT64_C({program.STUBS:#x})\n#define DATA UINT64_C({program.DATA:#x})\n'
             f'#define ENTRY UINT64_C({program.entry:#x})\n#define PROCPARAM UINT64_C({program.procparam:#x})\n'
-            f'#define NMODULES {len(program.modules)}\n'
+            f'#define NMODULES {len(program.modules)}\n{"#define COOP 1" if translate.coop(program.image) else ""}\n'
             f'static const uint64_t MAIN_TLS[4]={{{",".join(map(str, program.tls))}}};\n'
             f'static const uint64_t MODULES[][7]={{{",".join("{" + ",".join(map(str, m)) + "}" for m in program.modules)}}};\n'
             'static const char *const IMPORTS[][2]={\n' + ''.join(f'{{"{a}","{b}"}},\n' for a, b in rows) + '};\n')
@@ -100,14 +100,14 @@ def main():
         info, missing = translate.generate(str(out), out, spike.JOBS)
         print(f'[{time.time() - start:4.0f}s] translated {sum(f[7] for f in info)} of {len(info)} functions; not yet: {dict(missing.most_common(6))}')
         boot_table(out)
-    spike.build(out, 'boot.c', 'boot.wasm', extra=[out / 'code/gnm.cpp', HERE / 'detile.cpp'], hosted=[HERE / 'ajm.c', *atrac9()], link=(
+    spike.build(out, 'boot.c', 'boot.wasm', extra=[out / 'code/gnm.cpp', HERE / 'detile.cpp', HERE / 'coop.c'], hosted=[HERE / 'ajm.c', *atrac9()], link=(
         '--import-memory', '--shared-memory', '--initial-memory=1610612736', '--max-memory=8589934592',
         '--export=__stack_pointer', '-z', 'stack-size=1048576'))
     print(f'[{time.time() - start:4.0f}s] module: {(out / "boot.wasm").stat().st_size / 1e6:.0f} MB', flush=True)
     # so that the page can tell whether a game is the one this was made from
     translate._write(out / 'made_from.json', json.dumps({'title': (out / 'boot_table.h').read_text(encoding='utf-8').split('"')[1],
                                                          'eboot': hashlib.sha256((out / 'game/eboot.bin').read_bytes()).hexdigest(),
-                                                         'options': {f: sorted(v) for f, v in options.load(out)[0].items()}}))
+                                                         'options': {f: sorted(v) for f, v in options.load(out)[0].items()} | ({'coop': [1]} if '#define COOP' in (out / 'boot_table.h').read_text(encoding='utf-8') else {})}))
     if args.build_only:
         return 0
     return subprocess.run([args.node, str(HERE / 'boot.mjs'), str(out), str(args.seconds), *map(str, args.root)]).returncode

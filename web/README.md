@@ -74,6 +74,20 @@ of the game; port 8080 stays closed to others. Friends outside your network need
 name of yours with HTTPS (below), and `--guests-url <address>` for the link. To find each other the browsers ask Google's public STUN
 server; `CTR_ICE_SERVERS` names others, or a TURN relay for networks that let nothing in directly.
 
+## Adventure for two
+
+*Extras*, *Adventure for two* (also F9, from the next race on), with a second controller or a friend of an online session, in the
+European 1.21 version only:
+
+- Trophy races and cups are for two, in split screen: the second player has a copy of your character, in a green kart (red if
+  yours is green), in the place of one of the computer's. The better placed of the two counts.
+- All the rest is for one, and you take turns: hold triangle (V on the keyboard) for half a second to take the wheel.
+- What is won is player 1's, in player 1's saved game.
+- If the second player leaves during a race, their kart waits for them, and the race is over when player 1 arrives.
+
+In an online session *For two: each sees only their own picture* gives each their half as a whole 16:9 picture. The game then
+draws one twice as wide, which asks more of the host's graphics card.
+
 ## The game's own online mode
 
 The Pit Stop, Wumpa challenges, leaderboards and races where each player has their own screen work with a game server of your
@@ -106,6 +120,7 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
 ## Not there yet
 
+- The cups of the adventure for two have not been tried in the game.
 - In the game's online mode: voices, and the native port's own playlists and ranking.
 - What the native port itself adds to the game while it runs (more race modes, replays, the free camera).
 - Something new on the screen may appear a moment late, or cause a short pause, the first time, while the browser prepares it.
@@ -114,11 +129,12 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 ## How it is made
 
 - `recomp/`: `translate.py` turns the x86-64 program into C, `boot.c` and its headers are the console's system functions,
-  `options.py` finds what the menu can change in the program, `gfx.h` records each draw, `lzma.h` unpacks the archives. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
+  `coop.c` is the adventure for two, `options.py` finds what the menu can change in the program, `gfx.h` records each draw, `lzma.h` unpacks the archives. `spike.py` compares the translated functions with the original ones on this CPU (Docker).
 - `shaders/`: the console's shaders to HLSL (the port's translator), then to WGSL.
 - `page/`: the page (`menu.mjs`, `main.mjs`), with one worker per thread of the game, one for its files and one that draws
-  (`gpu.mjs`); `net.mjs` is the game's network, `stream.mjs`, `session.mjs` and `guest.html` are the sessions with friends.
+  (`gpu.mjs`); `net.mjs` is the game's network, `stream.mjs`, `session.mjs` and `guest.html` are the sessions with friends,
+  `coop.mjs` the turns at the wheel, `halves.mjs` each player's own picture.
 - `play.py`, `tools/sessions.py`: the server and its two doors. `tools/online.py`: the way from the browser to the game server
   (`online/`), and the console's web services (friends, sessions, invitations). `docker/`: the container.
-- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `test_online.py`, `net_test.mjs`, `saves_test.mjs`, `settings_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
+- `tests/`: `test_feasibility.py`, `test_recomp.py`, `test_lzma.py`, `test_sessions.py`, `test_online.py`, `net_test.mjs`, `saves_test.mjs`, `settings_test.mjs`, `coop_test.mjs`, `halves_test.mjs`, `find_test.mjs`, `files_test.mjs` (the threads' file requests under
   load).
