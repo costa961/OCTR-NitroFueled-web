@@ -7,18 +7,39 @@ const ALONE = [[0.5, 0, -1, 1]], BOTH = [[0.5, -0.5, -1, 0], [0.5, 0.5, 0, 1]], 
 const MAP = 0.13, BETWEEN = [[0.5, -MAP / 2, -MAP, 0], [0.5, MAP / 2, 0, MAP]] // the map and the racers on it, at the side of each half towards the other
 const OWN = [[0.5, -0.25, -0.75, -0.25], [0.5, 0.25, 0.25, 0.75]] // whose it is, is told by where it comes out
 const BESIDE = [[1, -0.25, -0.75, -0.25], [1, 0.25, 0.25, 0.75]], BESIDE_BOTH = [[1, -0.5, -1, 0], [1, 0.5, 0, 1]]
+const CLOCK = [[0.5, -0.065, -0.16, 0], [0.5, 0.08, 0, 0.16]] // a battle's time, with the watch at its left, there too
+const middle = (at) => (at[0] + at[2]) / 2
+/** what stands over a kart of the scene (an arrow, a name): as narrow as the panels, but where that kart is. parts: the place of each, when one draw
+ *  has more; low, high: the half they are in -> as above, and how much higher, which part it begins with and how many it takes */
+const over = (parts, [low, high]) => {
+  const together = []
+  parts.forEach((at, i) => { const last = together.at(-1); if (last && at[0] < last.at[2] && at[2] > last.at[0]) { ++last.many; last.at = [Math.min(at[0], last.at[0]), 0, Math.max(at[2], last.at[2]), 0] } else together.push({ at, from: i, many: 1 }) })
+  return together.map(({ at, from, many }) => [0.5, middle(at) / 2, low, high, 0, from, many])
+}
 export function split() {
-  let two = false, more = false, menu = false, wide = false, panels = false, film = false
+  let two = false, more = false, menu = false, wide = false, panels = false, film = false, title = false, named = false, map = null, drawn = 0
   return {
     /** a panel, by the part of a 16:9 picture it takes: [left, bottom, right, top], or null; relic: a relic race for two, whose crates are counted
-     *  at the top between the two */
-    panel(at, relic = false) {
+     *  at the top between the two; parts(): the place of each of its squares, or null when it is one thing */
+    panel(at, relic = false, parts = () => null) {
       if (!two || film) return ALONE
       panels = true; if (!at) return menu ? BOTH : OWN
       const [left, bottom, right, top] = at
       if (right - left < 0.01 && top - bottom > 1.9) return [] // the line between the two
       if (left < -0.98 && right > 0.98) { wide = true; return BOTH } // a menu's
       if (menu) return BOTH
+      const high = (bottom + top) / 2
+      if (left < -1.01 && right < 0.2 && high < -0.5) named = true // the track's name, which is still there as the race begins
+      if (title || named) return BOTH
+      if (top - bottom > 0.5 && left < 0 && right > 0 && right < 0.4 && Math.abs(high) < 0.2) map = at // a race's, which has no arrows over the karts
+      if (map && left > map[0] - 0.04 && right < map[2] + 0.04 && bottom > map[1] - 0.05 && top < map[3] + 0.05) return BETWEEN // it, and who is on it
+      // each player's are drawn in turn, what is over the karts first, and what is for both comes last
+      if (!map && drawn !== 3 && Math.abs(high) < 0.42) {
+        const all = parts() ?? [at]
+        if (all.every((p) => p[2] - p[0] < 0.3 && p[3] - p[1] < 0.24)) return over(all, right <= 0.02 || (left < -0.02 && !(drawn & 1)) ? [-1, 0] : [0, 1])
+      }
+      if (Math.abs(high) > 0.6) drawn |= middle(at) < 0 ? 1 : 2
+      if (left > -0.2 && right < 0.2 && bottom > 0.42 && top < 0.72) return CLOCK
       if (left > -0.11 && right < 0.11 && Math.abs(bottom + top) < 1) return BETWEEN
       if (relic && bottom > 0.6 && left > -0.25 && right < 0.25) return BOTH
       if (right <= 0.02) return LEFT
@@ -32,7 +53,7 @@ export function split() {
     /** the part of the picture for the host (0) and for the friend (1): [where it starts, how much of the width] */
     region: (whose) => more ? [0, 1] : [two && !film ? whose / 2 : 0.25, 0.5],
     /** a new picture, with so many players in it */
-    next(sharing) { two = sharing === 2; more = sharing > 2; menu = wide; wide = panels = film = false } }
+    next(sharing) { two = sharing === 2; more = sharing > 2; menu = wide; title = named; wide = panels = film = named = false; map = null; drawn = 0 } }
 }
 /** the letters taken in a CTR challenge, which the game shows in the first player's half, over the fruit. at: the part of the picture one takes, or
  *  null; own: each player has a picture of their own -> where to, as above and how much higher, or null to leave it (in the results they are elsewhere) */

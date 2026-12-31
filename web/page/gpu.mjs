@@ -3,7 +3,7 @@
 // address, textures by their descriptor, and what the program rewrites in memory is noticed by looking at samples of it.
 import { split, letters } from './halves.mjs'
 import { clock } from './clock.mjs'
-import { readPack, program, expanded, compares } from './shaders.mjs'
+import { readPack, program, expanded, compares, isPanel, isText } from './shaders.mjs'
 
 const DRAW = 1, CLEAR = 2, COPY = 3, FLIP = 4
 const CB_BYTES = 64 << 20, INFO_BYTES = 8 << 20, VB_BYTES = 48 << 20, IB_BYTES = 16 << 20, INFO = 512
@@ -427,6 +427,11 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     }
     return [...low, ...high]
   }
+  /** the same of each square of a draw that has several (not letters, which go together), or null */
+  function squares(constants, w, offset, n, vertices) {
+    const many = n / 6, corners = vertices / many; if (many < 2 || many > 24 || many % 1 || (corners !== 4 && corners !== 6)) return null
+    const all = Array.from({ length: many }, (_, i) => extent(constants, w, offset + i * corners * u32[w + 4], corners)); return all.every(Boolean) ? all : null
+  }
   /* ---- one draw ---- */
   /** what a program reads, in the queue's order: textures, then samplers; the slots from 16 up are not the engine's */
   const planOf = (e) => (e.plan ??= {
@@ -576,12 +581,12 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       if (offset % 4) { tell('unaligned', `unaligned vertices (${vs.name})`); return }
       fed.push(gpu); at.push(offset)
     }
-    const gui = !!view && vs.name.startsWith('Gui'); let places = null
+    const gui = !!view && isPanel(vs.name); let places = null
     const film = !!view && vs.name === FILM && width === (each ? each.size[0] : canvas.width); if (film) { filmed = frame; halves?.film?.() }
     // over a film a picture narrower than 16:9 has its text (how to skip it) too far to the right
-    if (gui && !each) info32[I + 47] = view[1] < 1 && filmed === frame && vs.name.startsWith('GuiText') && (extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)?.[0] ?? 0) > 0.8 ? 1 : 0
+    if (gui && !each) info32[I + 47] = view[1] < 1 && filmed === frame && isText(vs.name) && (extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)?.[0] ?? 0) > 0.8 ? 1 : 0
     if (each && width === each.size[0] && height === each.size[1]) {
-      if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1), relic()); if (!places.length) return }
+      if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1), relic(), () => (isText(vs.name) ? null : squares(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, n, highest() + 1))); if (!places.length) return }
       else if (!useDepth || !(dctl & 2)) places = halves.beside(relic())
     } else if (gui && each) { info32[I + 45] = ONE; info32[I + 46] = 0 } else if (gui) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
     // the letters of a CTR challenge for two, which the game lays out for one: where both see them, off the first player's fruit
@@ -634,17 +639,17 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     if (places) {
       if (indexed) pass.setIndexBuffer(ibuf, format, ioffset)
       const top = upTo(vy, vh), numbers = new Float32Array(info32.buffer)
-      places.forEach(([by, to, low, high, up = 0], i) => { // the same draw in each half, with numbers of its own
+      places.forEach(([by, to, low, high, up = 0, from = 0, many = 0], i) => { // the same draw in each half, or some of its squares, with numbers of its own
         let at = base; if (i) { at = info.at; info.at += INFO; info32.copyWithin(at / 4, I, I + 128) }
         if (gui) { numbers[at / 4 + 45] = by; numbers[at / 4 + 46] = to } else pass.setViewport(vx + to * vw / 2, top - up * vh / 2, Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
         const px = (x) => Math.round((x + 1) / 2 * width), cut = (x) => (gui ? px((x / width * 2 - 1) * by + to) : x + Math.round(to * vw / 2))
         const l = Math.max(px(low), scissorOn ? Math.min(width, cut(x0)) : 0), r = Math.min(px(high), scissorOn ? Math.max(0, cut(x1)) : width); if (r <= l) return
         pass.setScissorRect(l, y0, r - l, y1 - y0); pass.setBindGroup(0, drawGroup, [at]); if (useDepth && dctl & 1) pass.setStencilReference([sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4) ? masks >>> 24 : masks & 255)
-        if (indexed) pass.drawIndexed(count_, 1, first); else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : n)
+        if (indexed) pass.drawIndexed(many * 6 || count_, 1, first + from * 6); else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : many * 6 || n, 1, from * 6)
       })
       count.draws = (count.draws ?? 0) + places.length; return
     }
-    if (view && scissorOn && vs.name.startsWith('Gui')) { // it goes with the panels, moved in shaders.mjs
+    if (view && scissorOn && isPanel(vs.name)) { // it goes with the panels, moved in shaders.mjs
       const moved = (v, low, size, by) => (v <= low + 1 || v >= low + size - 1 ? v : Math.round(low + size / 2 + (v - low - size / 2) * by)), top = upTo(vy, vh)
       x0 = moved(x0, vx, vw, view[0]); x1 = moved(x1, vx, vw, view[0]); y0 = moved(y0, top, vh, view[1]); y1 = moved(y1, top, vh, view[1])
     }

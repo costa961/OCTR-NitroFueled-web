@@ -59,6 +59,9 @@ export function expanded(es, gs, { modes, inputs, streams, indexed }) {
 }
 // what a slot can hold: a comparison needs depth
 export const compares = (e, slot) => e.ops.some(([m, t]) => m === 'GatherCmpRed' && t === slot)
+const PLAIN = 'Rt_e0a8516c3b36cb92_vs' // plain letters over the menus: the names of a cup's tracks
+export const isText = (name) => name.startsWith('GuiText') || name === PLAIN
+export const isPanel = (name) => name.startsWith('Gui') || name === PLAIN
 /** what the menus and the race's panels are drawn with, in a picture that is not 16:9: as large as in a 16:9 one, in its middle;
  *  what is large and reaches the edge of the picture (backgrounds, fades: gpu.mjs, reaches) still does, but letters. back: a plane of the scene whose corners were
  *  out of a 16:9 picture covers a wider one too */
@@ -67,7 +70,7 @@ function panels(e, [x, y], back, each) {
   if (each) return 'fn panel(p: vec4f) -> vec4f { return vec4f(p.x * bitcast<f32>(info.vswz[7].y) + p.w * bitcast<f32>(info.vswz[7].z), p.yzw); }'
   const by = `vec2f(${x.toFixed(6)}, ${y.toFixed(6)})`, slanted = 'if (abs(p.y) >= 0.998 * p.w && abs(p.x) >= 0.8 * p.w) { q.x = sign(p.x) * max(abs(p.x), p.w); }'
   if (back) return `fn panel(p: vec4f) -> vec4f { let out = abs(p.xy) >= vec2f(0.99 * p.w) * ${by}; return vec4f(select(p.xy, p.xy / ${by} * 1.02, all(out)), p.zw); }`
-  if (e.name.startsWith('GuiText')) return `fn panel(p: vec4f) -> vec4f { return vec4f(p.xy * ${by} * vec2f(select(1.0, ${y.toFixed(6)}, info.vswz[7].w == 1u), 1.0), p.zw); }`
+  if (isText(e.name)) return `fn panel(p: vec4f) -> vec4f { return vec4f(p.xy * ${by} * vec2f(select(1.0, ${y.toFixed(6)}, info.vswz[7].w == 1u), 1.0), p.zw); }`
   return `fn panel(p: vec4f) -> vec4f { if (info.vswz[7].x == 0u) { return vec4f(p.xy * ${by}, p.zw); } var q = select(p.xy * ${by}, p.xy, abs(p.xy) >= vec2f(0.998 * p.w)); ${x < 1 ? slanted : ''} return vec4f(q, p.zw); }`
 }
 /** view: settings.mjs, shaped(); kinds: slot -> key of TYPE; modes: the pixel program's varyings; inputs: semantic -> 'f' or 'u' or 'i' */
@@ -80,7 +83,7 @@ export function program(e, { kinds = {}, modes, inputs = {}, view, back, each } 
     head.push(`struct VSOut { @builtin(position) pos: vec4f, ${varyings(modes)} }`)
     for (const n of e.inputs) head.push(`alias IN${n} = vec4<${{ f: 'f32', u: 'u32', i: 'i32' }[inputs[n] ?? 'f']}>;`)
   } else head.push(`struct Varyings { @builtin(position) pos: vec4f, @builtin(front_facing) ff: bool, ${varyings(e.modes)} }`)
-  let code = e.code(); if (vertex && view && (back || e.name.startsWith('Gui'))) { head.push(panels(e, view, back, each)); code = code.replace(/o\.pos = (.*);/, 'o.pos = panel($1);') }
+  let code = e.code(); if (vertex && view && (back || isPanel(e.name))) { head.push(panels(e, view, back, each)); code = code.replace(/o\.pos = (.*);/, 'o.pos = panel($1);') }
   const at = code.indexOf('\n') + 1 // after the directive
   return code.slice(0, at) + head.join('\n') + '\n' + code.slice(at)
 }

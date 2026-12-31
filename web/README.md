@@ -91,7 +91,7 @@ European 1.21 version only:
 - A cup stays for as many as started it: who leaves takes no points until they are back, and who comes later plays from the next
   event on.
 
-In a streaming session *For two: each sees only their own picture* gives each their half as a whole 16:9 picture. The game then
+In a streaming session *For two: each sees only their own picture* gives each their half as a whole 16:9 picture, in local races, cups and battles for two as well. The game then
 draws one twice as wide, which asks more of the host's graphics card.
 
 ## The game's own online mode
