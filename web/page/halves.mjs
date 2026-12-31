@@ -10,8 +10,9 @@ const BESIDE = [[1, -0.25, -0.75, -0.25], [1, 0.25, 0.25, 0.75]], BESIDE_BOTH = 
 export function split() {
   let two = false, more = false, menu = false, wide = false, panels = false
   return {
-    /** a panel, by the part of a 16:9 picture it takes: [left, bottom, right, top], or null */
-    panel(at) {
+    /** a panel, by the part of a 16:9 picture it takes: [left, bottom, right, top], or null; relic: a relic race for two, whose crates are counted
+     *  at the top between the two */
+    panel(at, relic = false) {
       if (!two) return ALONE
       panels = true; if (!at) return menu ? BOTH : OWN
       const [left, bottom, right, top] = at
@@ -19,12 +20,13 @@ export function split() {
       if (left < -0.98 && right > 0.98) { wide = true; return BOTH } // a menu's
       if (menu) return BOTH
       if (left > -0.11 && right < 0.11 && Math.abs(bottom + top) < 1) return BETWEEN
+      if (relic && bottom > 0.6 && left > -0.25 && right < 0.25) return BOTH
       if (right <= 0.02) return LEFT
       if (left >= -0.02) return RIGHT
       return left < -0.45 || right > 0.15 ? BOTH : BETWEEN
     },
-    /** something else drawn after the panels (the fruit beside its number), which the game has made as narrow as they are: where to, or null when it is of the scene */
-    beside: () => (!two || !panels ? null : menu ? BESIDE_BOTH : BESIDE),
+    /** something else drawn after the panels (the fruit beside its number, a relic race's crate), which the game has made as narrow as they are: where to, or null when it is of the scene */
+    beside: (relic = false) => (!two || !panels ? null : menu || relic ? BESIDE_BOTH : BESIDE),
     /** the part of the picture for the host (0) and for the friend (1): [where it starts, how much of the width] */
     region: (whose) => more ? [0, 1] : [two ? whose / 2 : 0.25, 0.5],
     /** a new picture, with so many players in it */

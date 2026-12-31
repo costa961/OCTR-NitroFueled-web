@@ -11,6 +11,8 @@ for (const [panel, half] of [[[-0.95, -1.01, -0.82, -0.71], -1], [[-0.15, 0.76, 
   const r = at(...panel); assert.equal(r.length, 1, `${panel}`); assert.equal(Math.sign(r[0][2]), half, `${panel}`); assert.ok(inside(r), `${panel}`) }
 const map = at(-0.33, -0.37, 0.08, 0.37), racer = at(0.02, 0.1, 0.07, 0.19); assert.equal(map.length, 2); assert.equal(racer.length, 2) // both see the map, and who is where on it
 assert.ok(racer[0][3] < 0 && racer[1][2] > 0); assert.equal(+(map[0][3] - racer[0][3]).toFixed(3), +(map[1][3] - racer[1][3]).toFixed(3))
+for (const panel of [[-0.07, 0.75, -0.04, 0.85], [-0.017, 0.74, 0.094, 0.88], [0.1, 0.76, 0.18, 0.86]]) assert.deepEqual(h.panel(panel, true).map(([by, to]) => [by, to]), [[0.5, -0.5], [0.5, 0.5]]) // the crates of a relic race: whole in both
+assert.deepEqual(h.panel([-0.33, -0.37, 0.08, 0.37], true), h.panel([-0.33, -0.37, 0.08, 0.37])); assert.deepEqual(h.beside(true).map(([by, to]) => [by, to]), [[1, -0.5], [1, 0.5]])
 assert.deepEqual(at(0, -2, 0, 2), []); assert.equal(h.beside().length, 2)
 at(-1, -1.02, 1, -0.77); h.next(2); assert.deepEqual(at(0.29, -0.24, 0.73, 0.01), [[-1, 0, -0.355, -0.135], [0, 1, 0.645, 0.865]]) // a menu is for both
 h.next(2); h.next(2); assert.equal(at(0.29, -0.24, 0.73, 0.01).length, 1); h.next(4); assert.deepEqual(h.region(1), [0, 1])

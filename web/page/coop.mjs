@@ -1,4 +1,4 @@
-// The adventure for two: its trophy races, CTR challenges, races with a boss and cups are for two players (web/recomp/coop.c) as long as somebody holds a second
+// The adventure for two: its trophy races, CTR and crystal challenges, relic races, races with a boss and cups are for two players (web/recomp/coop.c) as long as somebody holds a second
 // controller, here or in an online session; in everything else of the adventure, which is for one, they take turns at the wheel.
 const EVERY = 250, KEY = 'triangle (△, V on the keyboard)', GONE = 'Player 2 has left: their kart waits for them, and the race is over when Player 1 arrives.'
 /** what runs, as game.two() says, and who holds the wheel -> the line to show, or '' */

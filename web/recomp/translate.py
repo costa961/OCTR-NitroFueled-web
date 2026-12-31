@@ -1078,7 +1078,7 @@ BEFORE = {0x9b1fc0: ('coop_load', '554889e54156534881ec300100004c8b35c350e5'), 0
           0xc2e400: ('', '554889e54157415641554154534883ec28488b05'), 0x94efa0: ('', '488b05314d16024885c07401c3554889e5534883'),
           0xc1d800: ('', '554889e5415741564154534883ec204c8b258298'), 0xbd5de0: ('', '554889e553504889fb488b3da8dced01488b07ff'),
           0x9c52c0: ('', '554889e54157415641554154534883ec18488b1d'), 0xf351a0: ('coop_arrival', '554889e5415741564154534889f34989fee8ea9d'),
-          0xa1c270: ('coop_karts', '554889e54157415641554154534883ec284c8b3d')}
+          0xa1c270: ('coop_karts', '554889e54157415641554154534883ec284c8b3d'), 0xeacfd0: ('', '554889e553508a058c58be0184c00f84bd000000')}
 coop = lambda image: all(image.startswith(bytes.fromhex(begins), a) for a, (_, begins) in BEFORE.items())
 # numbers of the engine that suit the console's processor, not a computer's: where, what is there, what it becomes
 PATCHES = [(0x14e610d, 'b807000000', 'b818000000'),   # Core/@archiveNumWorkItems, blocks of an archive in hand: 7 -> 24

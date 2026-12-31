@@ -2,6 +2,7 @@
 // engine (gpu/shim/d3d11/renderer.cpp and texture.cpp, FrankHUN88453's port, MIT): surfaces are known by the console's
 // address, textures by their descriptor, and what the program rewrites in memory is noticed by looking at samples of it.
 import { split, letters } from './halves.mjs'
+import { clock } from './clock.mjs'
 import { readPack, program, expanded, compares } from './shaders.mjs'
 
 const DRAW = 1, CLEAR = 2, COPY = 3, FLIP = 4
@@ -120,7 +121,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
 
   /* ---- the program's memory ---- */
   let u8 = new Uint8Array(memory.buffer), u32 = new Uint32Array(memory.buffer), f32 = new Float32Array(memory.buffer), i32 = new Int32Array(memory.buffer)
-  const LETTERS = /^VfxGradientRemap_(?!0f55897f)/, ONE = 0x3f800000, WHOLE = [-1, -1, 1, 1], halves = each && split()
+  const LETTERS = /^VfxGradientRemap_(?!0f55897f)/, ONE = 0x3f800000, WHOLE = [-1, -1, 1, 1], halves = each && split(), relic = () => !!coop && u32[coop / 4 + 5] === 1
   /** how many players share the picture (the engine's own count: only the copy of the game with coop.c is asked) */
   const sharing = () => { const at = Number(new DataView(memory.buffer).getBigUint64(VIEWS, true)); return at ? u32[(at + 0x230) / 4] : 1 }
   const views = () => { if (u8.buffer !== memory.buffer) { u8 = new Uint8Array(memory.buffer); u32 = new Uint32Array(memory.buffer); f32 = new Float32Array(memory.buffer); i32 = new Int32Array(memory.buffer) } }
@@ -576,8 +577,8 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     }
     const gui = !!view && vs.name.startsWith('Gui'); let places = null
     if (each && width === each.size[0] && height === each.size[1]) {
-      if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)); if (!places.length) return }
-      else if (!useDepth || !(dctl & 2)) places = halves.beside()
+      if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1), relic()); if (!places.length) return }
+      else if (!useDepth || !(dctl & 2)) places = halves.beside(relic())
     } else if (gui && each) { info32[I + 45] = ONE; info32[I + 46] = 0 } else if (gui) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
     // the letters of a CTR challenge for two, which the game lays out for one: where both see them, off the first player's fruit
     if (coop && u32[coop / 4 + 1] === 2 && LETTERS.test(vs.name) && width === (each ? each.size[0] : canvas.width)) places = letters(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1, 32), !!each) ?? places
@@ -720,10 +721,18 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   /* pictures the card has yet to finish: with more than two the program waits, or what the player presses would show later and later */
   let unfinished = 0, caughtUp = null
   const paced = async () => { while (unfinished > 2) await new Promise((r) => { caughtUp = r }); caughtUp = null }
+  /** the time of a crystal challenge or a relic race for two, and the count of the crystals, as long as coop.c goes on telling them (not in a pause) */
+  let challenge = null, steps = 0, stepped = 0
+  function overlay(s) {
+    const c = coop / 4, now = performance.now(); if (u32[c + 4] !== steps) { steps = u32[c + 4]; stepped = now }
+    if (u32[c + 1] !== 2 || !u32[c + 2] || now - stepped > 150) return
+    const format = untyped(s.format); challenge ??= clock(device)
+    challenge(commands(), s.texture.createView({ format, dimension: '2d', arrayLayerCount: 1, mipLevelCount: 1 }), format, s.w, s.h, !!each, u32[c + 2] - 1, u32[c + 3] & 0xffff, u32[c + 3] >>> 16)
+  }
   let shown = 0, last = performance.now(), before = last, longest = 0, behind = 0, late = 0, uneven = 0, told = 0, wantPicture = null
   function flip(k) {
     const base = u32[k + 2] + u32[k + 3] * 2 ** 32, s = surfaces.get(base)
-    endPass()
+    endPass(); if (s && coop) overlay(s)
     if (s && context) through('show', surfaceView(s, '2d', untyped(s.format)), false, context.getCurrentTexture().createView(), screenFormat, [...(each ? halves.region(0) : [0, 0]), canvas.width, canvas.height])
     else if (!s) tell(`flip ${base}`, `the screen shows ${base.toString(16)}, where nothing was drawn`)
     const sent = s && sendPicture(s); let picture = null
