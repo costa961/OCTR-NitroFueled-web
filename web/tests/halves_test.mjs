@@ -16,6 +16,8 @@ assert.deepEqual(h.panel([-0.33, -0.37, 0.08, 0.37], true), h.panel([-0.33, -0.3
 assert.deepEqual(at(0, -2, 0, 2), []); assert.equal(h.beside().length, 2)
 at(-1, -1.02, 1, -0.77); h.next(2); assert.deepEqual(at(0.29, -0.24, 0.73, 0.01), [[-1, 0, -0.355, -0.135], [0, 1, 0.645, 0.865]]) // a menu is for both
 h.next(2); h.next(2); assert.equal(at(0.29, -0.24, 0.73, 0.01).length, 1); h.next(4); assert.deepEqual(h.region(1), [0, 1])
+h.next(2); at(-0.95, -1.01, -0.82, -0.71); h.film(); assert.deepEqual(h.region(0), [0.25, 0.5]); assert.deepEqual(h.region(1), [0.25, 0.5]); assert.deepEqual(at(0.65, -0.9, 0.94, -0.8), [[-1, 1, 0.325, 0.47]]); assert.equal(h.beside(), null) // a film: whole, for both
+h.next(2); assert.deepEqual(h.region(1), [0.5, 0.5]) // and no longer than it lasts
 const s = shaped({ each: true, picture: '1080', shape: '4:3' }, { options: { picture: [1, 2, 3], coop: [1] } }); assert.equal(s.size[0], 2 * s.shown[0]); assert.equal(s.size[1], s.shown[1]); assert.ok(Math.abs(s.shown[0] / s.shown[1] - 16 / 9) < 0.02)
 // the letters of a CTR challenge, where the game puts C, T and R: in 16:9, in 4:3 and in a picture for each
 for (const [low, high] of [[0.677, 0.908], [0.508, 0.681]]) { const to = [[-0.489, -0.359], [-0.395, -0.265], [-0.298, -0.168]].map(([l, r]) => { const [[by, x, , , up]] = letters([l, low, r, high], false); return [l * by + x, r * by + x, low + up] })

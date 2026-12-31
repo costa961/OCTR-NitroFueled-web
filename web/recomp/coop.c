@@ -11,7 +11,7 @@ volatile uint32_t coop[6];
 EXPORT(coop_at) uint64_t coop_at(void){return (uint64_t)coop;}
 #ifdef COOP
 __attribute__((import_module("env"),import_name("log"))) void host_log(const char*,uint64_t,uint64_t,uint64_t,uint64_t);
-void F_94efa0(Ctx*);void F_9c52c0(Ctx*);void F_bd5de0(Ctx*);void F_c1d800(Ctx*);void F_c2e400(Ctx*);void F_f351a0(Ctx*);void F_3dbf90(Ctx*);void F_eacfd0(Ctx*);
+void F_94efa0(Ctx*);void F_9c52c0(Ctx*);void F_bd5de0(Ctx*);void F_c1d800(Ctx*);void F_c2e400(Ctx*);void F_f351a0(Ctx*);void F_3dbf90(Ctx*);void F_eacfd0(Ctx*);void F_f9fb50(Ctx*);void F_c22550(Ctx*);
 enum{ADVENTURE=1,TROPHY=1,RELIC=3,BOSS=4,CTR=5,CUP=6,CRYSTALS=8,PAINT=1,GREEN=40,RED=20};
 /* calls one of the game's functions with the caller's registers kept, below `room` bytes of its stack */
 static uint64_t game(Ctx *c,void(*f)(Ctx*),uint64_t a,uint64_t b,uint64_t d,uint64_t room){
@@ -39,13 +39,16 @@ static void challenge(Ctx *c,uint32_t over){
 /* nor the time of a relic race, which is one for both, as are the crates that stop it */
 static void relic(Ctx *c,uint32_t over){
     int32_t t=over?0:(int32_t)game(c,F_eacfd0,0,0,0,0);coop[3]=0;coop[2]=t>0?(uint32_t)((uint64_t)t*100/8192)+1:0;coop[5]=!over;++coop[4];}
-/* before a level is loaded: how many play in it */
+/* before a level is loaded: how many play in it. Not two in what follows the last boss, the credits and the scrapbook (octane/octane_...), though
+   the game still calls it a race. From one race of a cup to the next they stay as many, whoever has come or gone: the points are the racers' */
 void coop_load(Ctx *c){
     judge=0;ended=0;most=0;coop[2]=coop[5]=0;
     uint64_t client=game(c,F_94efa0,0,0,0,0),race=LD64(IMAGE+0x2acde48),players=LD64(IMAGE+0x2ad4e30),who=LD64(IMAGE+0x2ad0730),karts=LD64(IMAGE+0x2ac57c0);
     if(!client||!race||!players||!who||!karts)return;
     if(LD32(client+0x148)!=ADVENTURE){coop[1]=0;return;}
-    uint32_t mode=LD32(race+0xd40),two=coop[0]&&(mode==TROPHY||mode==RELIC||mode==BOSS||mode==CTR||mode==CUP||mode==CRYSTALS)&&LD64(who+0x58)&&LD64(karts+0x10)&&LD64(karts+0x18);
+    uint64_t after;__builtin_memcpy(&after,"/octane_",8);
+    uint32_t mode=LD32(race+0xd40),cup=mode==CUP&&LD32(race+0xd4c)==CUP;
+    uint32_t two=(cup?coop[1]==2:coop[0])&&LD64(c->gpr[7]+6)!=after&&(mode==TROPHY||mode==RELIC||mode==BOSS||mode==CTR||mode==CUP||mode==CRYSTALS)&&LD64(who+0x58)&&LD64(karts+0x10)&&LD64(karts+0x18);
     if(!two&&coop[1]!=2){coop[1]=1;return;}                            /* as the game does by itself */
     uint64_t kart=LD64(karts+0x18);
     if(two){
@@ -54,7 +57,13 @@ void coop_load(Ctx *c){
         /* the kart to have at the start: one that comes later finds nobody to drive it */
         if(LD64(first+0x38)&&LD64(kart+0x38)!=LD64(first+0x38)){ST64(kart+0x38,held(LD64(first+0x38)));}
         ST32(kart+0x40,LD32(first+0x40));
-    }else if(kart)ST64(kart+0x38,0);
+    }else{
+        /* on the way back to the hub the game has taken the second player away by now; to the credits it does not, and the hub after them would
+           keep the screen split. So as it does there: the racers first, then who drives them */
+        uint64_t racers=LD64(IMAGE+0x2ad4b70),drivers=LD64(IMAGE+0x2ad1160),list=drivers?LD64(drivers+0x10):0;
+        if(racers&&list&&(int32_t)LD32(list+0xc)>1){game(c,F_f9fb50,racers,0,0,0);game(c,F_c22550,drivers,0,0,0);}
+        if(kart)ST64(kart+0x38,0);
+    }
     if(LD32(players+0x24)!=1+two){
         ST32(players+0x20,1+two);game(c,F_c2e400,players,0,0,0);
         if(two){game(c,F_9c52c0,0,0,0,0);game(c,F_bd5de0,who,0,0,0);}     /* here before the computer's racers are chosen, which take the places left */

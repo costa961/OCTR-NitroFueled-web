@@ -121,6 +121,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
 
   /* ---- the program's memory ---- */
   let u8 = new Uint8Array(memory.buffer), u32 = new Uint32Array(memory.buffer), f32 = new Float32Array(memory.buffer), i32 = new Int32Array(memory.buffer)
+  const FILM = 'Rt_74033caa94e14117_vs' // what draws a film over the whole screen, and nothing else
   const LETTERS = /^VfxGradientRemap_(?!0f55897f)/, ONE = 0x3f800000, WHOLE = [-1, -1, 1, 1], halves = each && split(), relic = () => !!coop && u32[coop / 4 + 5] === 1
   /** how many players share the picture (the engine's own count: only the copy of the game with coop.c is asked) */
   const sharing = () => { const at = Number(new DataView(memory.buffer).getBigUint64(VIEWS, true)); return at ? u32[(at + 0x230) / 4] : 1 }
@@ -143,7 +144,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   const drawGroup = device.createBindGroup({ layout: drawLayout, entries: [{ binding: 0, resource: { buffer: info.gpu, size: INFO } }, { binding: 1, resource: { buffer: cb.gpu } }] })
 
   /* ---- the batch being recorded ---- */
-  let encoder = null, pass = null, passKey = '', passTargets = null, frame = 0, batch = 0, ids = 0, bound = {}
+  let encoder = null, pass = null, passKey = '', passTargets = null, frame = 0, filmed = -1, batch = 0, ids = 0, bound = {}
   const commands = () => (encoder ??= device.createCommandEncoder())
   const endPass = () => { pass?.end(); pass = null; passKey = '' }
   const doomed = [] // no longer wanted, but the batch may use them
@@ -576,6 +577,9 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       fed.push(gpu); at.push(offset)
     }
     const gui = !!view && vs.name.startsWith('Gui'); let places = null
+    const film = !!view && vs.name === FILM && width === (each ? each.size[0] : canvas.width); if (film) { filmed = frame; halves?.film?.() }
+    // over a film a picture narrower than 16:9 has its text (how to skip it) too far to the right
+    if (gui && !each) info32[I + 47] = view[1] < 1 && filmed === frame && vs.name.startsWith('GuiText') && (extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)?.[0] ?? 0) > 0.8 ? 1 : 0
     if (each && width === each.size[0] && height === each.size[1]) {
       if (gui) { places = halves.panel(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1), relic()); if (!places.length) return }
       else if (!useDepth || !(dctl & 2)) places = halves.beside(relic())
@@ -623,6 +627,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     for (let i = 0; i < fed.length; ++i) pass.setVertexBuffer(i, fed[i], at[i])
     // the engine counts heights from the bottom of the target
     let vx = i32[V], vy = i32[V + 1], vw = i32[V + 2], vh = i32[V + 3]; const upTo = (y, h) => (y + h <= height ? height - y - h : y)
+    if (film && vw === width && width / height > 16 / 9) { vw = Math.round(height * 16 / 9); vx += (width - vw) >> 1 } // the game would stretch it over a wider one
     pass.setViewport(vx, upTo(vy, vh), Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
     let x0 = 0, y0 = 0, x1 = width, y1 = height
     if (scissorOn) { const w = i32[X + 2], h = i32[X + 3], y = height - i32[X + 1] - h; x0 = Math.min(width, Math.max(0, i32[X])); y0 = Math.min(height, Math.max(0, y)); x1 = Math.min(width, Math.max(x0, i32[X] + w)); y1 = Math.min(height, Math.max(y0, y + h)) }

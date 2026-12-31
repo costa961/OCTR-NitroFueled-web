@@ -61,11 +61,11 @@ or were made for another copy of the game, are refused with the reason.
 Single files that stand in for the game's need no build: `python web/play.py <folder> --mods <files>`, where `<files>` is laid
 out as the game is (`sound_streams/...`, say).
 
-## Play online with friends
+## Play streaming with friends
 
     python web/play.py <folder> --online
 
-One game, yours: *Play online with friends* in the menu (or F9 while you play) gives a link, and up to three friends who open
+One game, yours: *Play streaming with friends* in the menu (or F9 while you play) gives a link, and up to three friends who open
 it see and hear your game and are players 2 to 4 of its split screen. They need a browser, a controller or a keyboard, and
 nothing of the game. Picture, sound and controllers go from browser to browser (WebRTC); this server only introduces them.
 
@@ -76,7 +76,7 @@ server; `CTR_ICE_SERVERS` names others, or a TURN relay for networks that let no
 
 ## Adventure for two
 
-*Extras*, *Adventure for two* (also F9, from the next race on), with a second controller or a friend of an online session, in the
+*Extras*, *Adventure for two* (also F9, from the next race on), with a second controller or a friend of a streaming session, in the
 European 1.21 version only:
 
 - Trophy races, CTR challenges, relic races, crystal challenges, races with a boss and cups are for two, in split screen: the second player has a copy of your
@@ -88,8 +88,10 @@ European 1.21 version only:
   *Where only one can play, take turns* off, player 1 always drives.
 - What is won is player 1's, in player 1's saved game.
 - If the second player leaves during a race, their kart waits for them, and the race is over when player 1 arrives.
+- A cup stays for as many as started it: who leaves takes no points until they are back, and who comes later plays from the next
+  event on.
 
-In an online session *For two: each sees only their own picture* gives each their half as a whole 16:9 picture. The game then
+In a streaming session *For two: each sees only their own picture* gives each their half as a whole 16:9 picture. The game then
 draws one twice as wide, which asks more of the host's graphics card.
 
 ## The game's own online mode
@@ -124,8 +126,8 @@ requested", the terminal's folder is written `c:\...`: `cd C:\...` first.
 
 ## Not there yet
 
-- Adventure for two: the cups have not been tried in the game. Of the bosses only Ripper Roo has, of the
-  arenas with crystals only Skull Rock, of the relic races only Crash Cove's.
+- Adventure for two: of the cups only the red and the green one have been tried in the game, of the arenas with
+  crystals only Skull Rock, of the relic races only Crash Cove's.
 - In the game's online mode: voices, and the native port's own playlists and ranking.
 - What the native port itself adds to the game while it runs (more race modes, replays, the free camera).
 - Something new on the screen may appear a moment late, or cause a short pause, the first time, while the browser prepares it.

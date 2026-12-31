@@ -7,7 +7,7 @@ export function session({ live, log }) {
   let on = null
   const show = () => {
     $('session-new').hidden = !!on; $('session-on').hidden = !on; $('panel').hidden = !on
-    if (on) { const f = on.friends(); $('friends').textContent = f.length ? f.join('\n') : 'Nobody is here yet.'; $('friends').style.whiteSpace = 'pre-line'; $('panel').textContent = f.length ? f.join('\n') : 'Online session: waiting for friends (F9: the link)' }
+    if (on) { const f = on.friends(); $('friends').textContent = f.length ? f.join('\n') : 'Nobody is here yet.'; $('friends').style.whiteSpace = 'pre-line'; $('panel').textContent = f.length ? f.join('\n') : 'Streaming session: waiting for friends (F9: the link)' }
   }
   async function begin() {
     if (on || !live.game) return

@@ -34,7 +34,7 @@ the player's browser, on the player's graphics card: the server only sends files
 - The game's own online mode (the Pit Stop, races, invitations) is there for the players who have a login: they choose a
   nickname in the menu. Coins and purchases are in the volume `ctr-server_online`; `CTR_START_COINS` in `.env` is what a new nickname
   starts with (10000).
-- *Play online with friends* gives a link under `/friends/`. It needs no login and has nothing of the game: friends get the
+- *Play streaming with friends* gives a link under `/friends/`. It needs no login and has nothing of the game: friends get the
   picture from your browser. When both networks refuse direct connections it takes a TURN relay (coturn, for example), named in
   `.env` as `CTR_TURN` and `CTR_TURN_SECRET` (its `use-auth-secret`), or as `CTR_ICE_SERVERS`.
 - Mods are put in on your computer (`web/build.py --mods`, see [the game in the browser](../README.md#mods)) and go with what was

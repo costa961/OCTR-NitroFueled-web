@@ -67,7 +67,7 @@ function panels(e, [x, y], back, each) {
   if (each) return 'fn panel(p: vec4f) -> vec4f { return vec4f(p.x * bitcast<f32>(info.vswz[7].y) + p.w * bitcast<f32>(info.vswz[7].z), p.yzw); }'
   const by = `vec2f(${x.toFixed(6)}, ${y.toFixed(6)})`, slanted = 'if (abs(p.y) >= 0.998 * p.w && abs(p.x) >= 0.8 * p.w) { q.x = sign(p.x) * max(abs(p.x), p.w); }'
   if (back) return `fn panel(p: vec4f) -> vec4f { let out = abs(p.xy) >= vec2f(0.99 * p.w) * ${by}; return vec4f(select(p.xy, p.xy / ${by} * 1.02, all(out)), p.zw); }`
-  if (e.name.startsWith('GuiText')) return `fn panel(p: vec4f) -> vec4f { return vec4f(p.xy * ${by}, p.zw); }`
+  if (e.name.startsWith('GuiText')) return `fn panel(p: vec4f) -> vec4f { return vec4f(p.xy * ${by} * vec2f(select(1.0, ${y.toFixed(6)}, info.vswz[7].w == 1u), 1.0), p.zw); }`
   return `fn panel(p: vec4f) -> vec4f { if (info.vswz[7].x == 0u) { return vec4f(p.xy * ${by}, p.zw); } var q = select(p.xy * ${by}, p.xy, abs(p.xy) >= vec2f(0.998 * p.w)); ${x < 1 ? slanted : ''} return vec4f(q, p.zw); }`
 }
 /** view: settings.mjs, shaped(); kinds: slot -> key of TYPE; modes: the pixel program's varyings; inputs: semantic -> 'f' or 'u' or 'i' */

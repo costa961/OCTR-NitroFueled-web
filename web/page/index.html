@@ -5,7 +5,7 @@
   <h1>Crash Team Racing Nitro-Fueled</h1>
   <p>The PS4 game, recompiled to WebAssembly from your own copy. Unofficial, work in progress.</p>
   <p id="problem" hidden></p>
-  <div class="row"><button id="play" hidden>Play</button><button id="online" class="other" hidden>Play online with friends</button></div>
+  <div class="row"><button id="play" hidden>Play</button><button id="online" class="other" hidden>Play streaming with friends</button></div>
   <p id="found"></p><p class="note" id="mods" hidden></p>
   <div id="far-game" hidden><p class="note" id="far-has"></p><progress id="far-bar" max="1" value="0" hidden></progress>
     <div class="row"><button id="far-get" class="other">Download the whole game</button><button id="far-drop" class="other">Delete it from this computer</button></div></div>
@@ -36,9 +36,9 @@
   <label class="switch">Adventure for two <input type="checkbox" role="switch" id="coop"></label>
   <label class="switch">Where only one can play, take turns <input type="checkbox" role="switch" id="turns"></label>
   <p class="note">Racers, karts, skins and tracks of the game, also those of the Pit Stop, which needs the servers of a game online. What you win meanwhile is saved as usual: export your saves first. From the native port, whose mods they are.</p>
-  <p class="note">Adventure for two: with a second controller, or a friend of an online session, trophy races, CTR challenges, relic races, crystal challenges, races with a boss and cups are for two, in split screen, and the better of you counts. In the rest you take turns: hold triangle to take the wheel; or, with that switched off, player 1 drives. All that is won is player 1's.</p>
+  <p class="note">Adventure for two: with a second controller, or a friend of a streaming session, trophy races, CTR challenges, relic races, crystal challenges, races with a boss and cups are for two, in split screen, and the better of you counts. In the rest you take turns: hold triangle to take the wheel; or, with that switched off, player 1 drives. All that is won is player 1's.</p>
   <div class="bar"><button class="done">Done</button></div></dialog>
-<dialog id="session"><h2>Play online with friends</h2>
+<dialog id="session"><h2>Play streaming with friends</h2>
   <p class="note">One game, yours: your browser sends the picture and the sound to up to three friends, and their controllers are players 2 to 4 of your split screen. They need neither the game nor a fast computer, only your link.</p>
   <div id="session-new"><label class="setting">Your name <input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
     <label class="setting">Picture sent <select id="quality"></select></label>
@@ -53,7 +53,7 @@
   <label class="switch">Frame rate counter <input type="checkbox" role="switch" id="counter-now"></label>
   <label class="switch" title="From the next race on">Adventure for two <input type="checkbox" role="switch" id="coop-now"></label>
   <label class="switch">Where only one can play, take turns <input type="checkbox" role="switch" id="turns-now"></label>
-  <div class="row"><button id="controls-now" class="other">Controls</button><button id="session-now" class="other">Online session</button></div>
+  <div class="row"><button id="controls-now" class="other">Controls</button><button id="session-now" class="other">Streaming session</button></div>
   <button id="logs-now" class="link">Download logs</button>
   <div class="bar"><button id="menu" class="other">Leave the game</button><button class="done">Go on playing</button></div></dialog>
 <dialog id="ask"><form method="dialog"><label for="words"></label><input id="words" autocomplete="off" spellcheck="false"><button value="ok">OK</button><button value="" type="button" class="other">Cancel</button><small>Enter: OK. Esc: cancel. On a controller: the button at the bottom, the one on the right.</small></form></dialog>
