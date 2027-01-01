@@ -88,15 +88,16 @@ fn seen(at: vec2f, size: vec2f) -> vec3f { // the picture, or the part that star
   return vec4f(dot(c, select(vec3f(-0.100644, -0.338572, 0.439216), vec3f(0.439216, -0.398942, -0.040274), second)) + 0.501961);
 }`
 
-/** remembers what was found for some whole numbers, in front of a slower map: words[0..n) -> value; a newer entry may push out an older one */
+/** remembers what was found for some whole numbers, in front of a slower map: words[0..n) -> value; a newer entry may push out an older one.
+ *  The numbers of all entries lie in one table, most at a time: a lookup at every draw should not wander through memory */
 const words = new Int32Array(1024)
-function memo(bits) {
-  let slots = new Array(1 << bits).fill(null)
-  const place = (n) => { let h = n; for (let i = 0; i < n; ++i) h = Math.imul(h ^ words[i], 0x9e3779b1) ^ h >>> 15; return (h ^ h >>> 16) & (1 << bits) - 1 }
+function memo(bits, most) {
+  const row = most + 1, table = new Int32Array(row << bits), values = new Array(1 << bits).fill(undefined), mask = (1 << bits) - 1
+  const place = (n) => { let h = n; for (let i = 0; i < n; ++i) h = Math.imul(h ^ words[i], 0x9e3779b1) ^ h >>> 15; return (h ^ h >>> 16) & mask }
   return {
-    get(n) { const e = slots[place(n)]; if (!e || e.words.length !== n) return undefined; const w = e.words; for (let i = 0; i < n; ++i) if (w[i] !== words[i]) return undefined; return e.value },
-    set(n, value) { slots[place(n)] = { words: words.slice(0, n), value }; return value },
-    clear() { slots.fill(null) } }
+    get(n) { if (n > most) return undefined; const k = place(n), at = k * row; if (table[at] !== n) return undefined; for (let i = 0; i < n; ++i) if (table[at + 1 + i] !== words[i]) return undefined; return values[k] },
+    set(n, value) { if (n > most) return value; const k = place(n), at = k * row; table[at] = n; for (let i = 0; i < n; ++i) table[at + 1 + i] = words[i]; values[k] = value; return value },
+    clear() { table.fill(0); values.fill(undefined) } }
 }
 
 /** memory: the program's; at: where gfx.h's queue is; tools: the module's detile_micro, macro_size, detile_macro and sample,
@@ -144,7 +145,13 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   const drawGroup = device.createBindGroup({ layout: drawLayout, entries: [{ binding: 0, resource: { buffer: info.gpu, size: INFO } }, { binding: 1, resource: { buffer: cb.gpu } }] })
 
   /* ---- the batch being recorded ---- */
-  let encoder = null, pass = null, passKey = '', passTargets = null, frame = 0, filmed = -1, batch = 0, ids = 0, bound = {}
+  let encoder = null, pass = null, passKey = '', passTargets = null, frame = 0, filmed = -1, batch = 0, ids = 0, bound = null
+  /** what the pass has been told so far: telling it the same again costs as much as the first time */
+  const unbound = () => ({ pipeline: null, g1: null, g2: null, buffers: new Array(8).fill(null), offsets: new Array(8).fill(0), indices: null, format: '', at: 0, x: NaN, y: 0, w: 0, h: 0, near: 0, far: 0, left: -1, top: 0, wide: 0, high: 0, stencil: -1 })
+  const viewport = (x, y, w, h, near, far) => { const b = bound; if (b.x === x && b.y === y && b.w === w && b.h === h && b.near === near && b.far === far) return; b.x = x; b.y = y; b.w = w; b.h = h; b.near = near; b.far = far; pass.setViewport(x, y, w, h, near, far) }
+  const scissor = (x, y, w, h) => { const b = bound; if (b.left === x && b.top === y && b.wide === w && b.high === h) return; b.left = x; b.top = y; b.wide = w; b.high = h; pass.setScissorRect(x, y, w, h) }
+  const indices = (buffer, format, at) => { const b = bound; if (b.indices === buffer && b.format === format && b.at === at) return; b.indices = buffer; b.format = format; b.at = at; pass.setIndexBuffer(buffer, format, at) }
+  const stencil = (v) => { if (bound.stencil !== v) pass.setStencilReference((bound.stencil = v)) }
   const commands = () => (encoder ??= device.createCommandEncoder())
   const endPass = () => { pass?.end(); pass = null; passKey = '' }
   const doomed = [] // no longer wanted, but the batch may use them
@@ -157,14 +164,15 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   }
 
   /* ---- surfaces: what the program draws to ---- */
-  const surfaces = new Map(), T = GPUTextureUsage; let ahead = null // while looking ahead: the surfaces drawn to by then
+  const surfaces = new Map(), T = GPUTextureUsage; let recent = null, ahead = null // while looking ahead: the surfaces drawn to by then
   const makeSurface = (base, w, h, format, swap, what) => {
     let s = ahead?.get(base) ?? surfaces.get(base)
     if (ahead) { // only what it will be
       if (!s || s.w !== w || s.h !== h || s.format !== format) s = { id: 0, base, w, h, format, swap, depth: format.startsWith('depth'), drawn: false }
       ahead.set(base, s); return s
     }
-    if (s && s.w === w && s.h === h && untyped(s.format) === untyped(format)) { if (s.format !== format) { s.format = format; s.target = s.texture.createView({ format }) } s.swap = swap; return s }
+    if (s && s.w === w && s.h === h && untyped(s.format) === untyped(format)) { if (s.format !== format) { s.format = format; s.target = s.texture.createView({ format }); recent = null } if (s.swap !== swap) { s.swap = swap; recent = null } return s }
+    recent = null
     if (s) { endPass(); s.gone = true; const old = s.texture; device.queue.onSubmittedWorkDone().then(() => old.destroy()) ; flush() }
     const depth = format.startsWith('depth'), base2 = untyped(format)
     const texture = device.createTexture({ size: [w, h], format: base2, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING | T.COPY_SRC | T.COPY_DST, viewFormats: base2 === 'rgba8unorm' ? ['rgba8unorm-srgb'] : [] })
@@ -184,6 +192,17 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     if (!base || !wide || !high) return null
     const z16 = (w[k + 2] & 3) === 1 && !(w[k + 3] & 1)
     return makeSurface(base, wide, high, z16 ? 'depth16unorm' : 'depth32float-stencil8', 0, 'depth')
+  }
+  /** the targets of a draw, whose words are at q: mostly those of the draw before. recent: these, until a surface changes */
+  const TARGETS = 28
+  function targetsOf(q) {
+    if (recent && !ahead) { const w = recent.words; let i = 0; while (i < TARGETS && w[i] === u32[q + i]) ++i; if (i === TARGETS) return recent }
+    const depth = depthTarget(u32, q), colors = []; let width = depth?.w ?? 1e9, height = depth?.h ?? 1e9, same = true
+    for (let i = 0; i < 8; ++i) { const s = colorTarget(u32, q + 4 + 3 * i); if (s) { colors[i] = s; if ((s.w !== width || s.h !== height) && width !== 1e9) same = false; width = Math.min(width, s.w); height = Math.min(height, s.h) } }
+    const useDepth = same ? depth : null, set = new Set(colors); set.delete(undefined); if (useDepth) set.add(useDepth)
+    const x = { words: u32.slice(q, q + TARGETS), depth, colors, width, height, same, useDepth, set, keys: ['', ''] }
+    if (!ahead) recent = x
+    return x
   }
   const surfaceView = (s, wanted, format) => {
     const f = s.depth ? undefined : format && untyped(format) === untyped(s.format) ? format : s.format, key = `${wanted} ${f}`
@@ -250,11 +269,11 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   const changed = (x, at, bytes) => {
     if (x.still > 120 && (frame + x.id & 3)) return false // still for two seconds: every fourth frame will do
     const phase = bytes > BIG ? frame % STRIDE : 0; const is = x.hashes[phase] !== tools.sample(BigInt(at), BigInt(bytes), phase, bytes > BIG ? STRIDE : 1); x.still = is ? 0 : (x.still ?? 0) + 1; return is }
-  /** after an absence other things may be in that memory: all of it is looked at, not a part */
-  const ABSENT = 60, replaced = (x, at, bytes) => { const now = hashes(at, bytes); x.still = 0; return now.some((h, k) => h !== x.hashes[k]) }
+  /** after an absence other things may be in that memory: all of it is looked at, not a part; what was still and is the same goes on being still */
+  const ABSENT = 60, replaced = (x, at, bytes) => { const now = hashes(at, bytes), is = now.some((h, k) => h !== x.hashes[k]); if (is) x.still = 0; return is }
   let held = 0; const spent = { textures: 0, buffers: 0, pipelines: 0, program: 0, card: 0, bytes: 0 } // bytes on the card for the program; milliseconds since the last picture
-  const textureMemo = memo(12)
-  function loadTexture(w, k, t) {
+  const textureMemo = memo(12, 6)
+  function loadTexture(w, k) {
     for (let i = 0; i < 6; ++i) words[i] = w[k + i]
     let x = textureMemo.get(6), key
     if (!x) { key = `${w[k]} ${w[k + 1]} ${w[k + 2]} ${w[k + 3]} ${w[k + 4]} ${w[k + 5]}`; x = textures.get(key); if (x) textureMemo.set(6, x) }
@@ -262,11 +281,11 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       const away = frame - x.used > ABSENT; x.used = frame
       if (x.texture && x.checked !== frame) {
         x.checked = frame
-        if ((away ? replaced : changed)(x, t.base, x.l.total)) { x.hashes = hashes(t.base, x.l.total); flush(); upload(t, x.l, x.texture, x.levels); count.refreshed = (count.refreshed ?? 0) + 1 }
+        if ((away ? replaced : changed)(x, x.base, x.l.total)) { const t = descriptor(w, k); x.hashes = hashes(t.base, x.l.total); flush(); upload(t, x.l, x.texture, x.levels); count.refreshed = (count.refreshed ?? 0) + 1 }
       }
       return x
     }
-    x = { id: ++ids, used: frame, checked: frame, hashes: [], views: new Map() }; textures.set(key, x)
+    const t = descriptor(w, k); x = { id: ++ids, base: t.base, used: frame, checked: frame, hashes: [], views: new Map() }; textures.set(key, x)
     const l = layout(t)
     if (!l || !readable(t.base, l.total)) { tell(`texture ${t.tiling} ${t.type} ${t.dfmt} ${t.nfmt}`, `texture not converted: tiling ${t.tiling} type ${t.type} format ${t.dfmt}/${t.nfmt} ${t.width}x${t.height} levels ${t.last + 1} at ${t.base.toString(16)}`); return x }
     const most = Math.floor(Math.log2(Math.max(l.width, l.height))) + 1, format = l.format in PACKED ? 'rgba8unorm' : l.format
@@ -278,8 +297,9 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   }
   /** what a slot declared as `declared` binds for the descriptor at w[k]: { id, view, kind, order } */
   function resolve(w, k, declared, compare) {
-    const t = descriptor(w, k), s = surfaces.get(t.base)
+    const s = surfaces.get(w[k] * 256 + (w[k + 1] & 255) * 2 ** 40)
     if (s && s.drawn) {
+      const t = descriptor(w, k)
       if (declared === 'cube') return missing.cube
       if (compare && !s.depth) return missing.depth
       if (passTargets?.has(s) && !(s.depth && passTargets.readOnly)) return { reads: s }
@@ -287,12 +307,13 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       return { id: s.id, view: surfaceView(s, s.depth ? '2d' : declared, textureFormat(t.dfmt, t.nfmt)), kind, order: order(t, s.swap), surface: s }
     }
     if (compare) return missing.depth
-    const x = loadTexture(w, k, t)
+    const x = loadTexture(w, k), ready = x.bound?.[declared]; if (ready) return ready
+    const t = descriptor(w, k)
     if (!x.texture || (declared === 'cube' && !x.l.cube)) return missing[declared]
     // an array seen by a slot declared as plain: its first layer
     let v = x.views.get(declared)
     if (!v) x.views.set(declared, (v = x.texture.createView({ dimension: declared, baseMipLevel: Math.min(t.first, x.levels - 1), arrayLayerCount: declared === '2d' ? 1 : declared === 'cube' ? 6 : x.l.layers })))
-    return { id: x.id, view: v, kind: declared, order: order(t, 0) }
+    return ((x.bound ??= {})[declared] = { id: x.id, view: v, kind: declared, order: order(t, 0) })
   }
   const SWAP = [[0, 1, 2, 3], [2, 1, 0, 3], [3, 2, 1, 0], [3, 0, 1, 2]]
   function order(t, swap) { // the channels' order, which the program applies
@@ -303,7 +324,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   }
 
   /* ---- samplers ---- */
-  const samplerMemo = memo(9), samplers = new Map(), ADDRESS = ['repeat', 'mirror-repeat', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge']
+  const samplerMemo = memo(9, 4), samplers = new Map(), ADDRESS = ['repeat', 'mirror-repeat', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge', 'clamp-to-edge']
   function sampler(w, k, compare, nearest) {
     for (let i = 0; i < 3; ++i) words[i] = w[k + i]; words[3] = (compare ? 1 : 0) | (nearest ? 2 : 0)
     const known = samplerMemo.get(4); if (known) return known
@@ -387,7 +408,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
   }
 
   /* ---- vertices and indices that stay the same are kept on the GPU ---- */
-  const kept = new Map(), keptMemo = memo(13), KEEP = 1024
+  const kept = new Map(), keptMemo = memo(13, 4), KEEP = 1024
   function keep(base, size, usage) {
     if (size < KEEP || !readable(base, size)) return null
     words[0] = base; words[1] = base / 2 ** 32; words[2] = size; words[3] = usage
@@ -417,7 +438,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
    *  constants: its matrix first; w: the words of its vertices' stream */
   function reaches(constants, w, offset, n) { const [x0, y0, x1, y1] = extent(constants, w, offset, n) ?? WHOLE; return Math.max(x1 - x0, y1 - y0) >= 0.4 ? 1 : 0 }
   /** the part of the picture a panel takes, -1 to 1: [left, bottom, right, top], or null when it is not easy to tell */
-  function extent(constants, w, offset, n, skip = 0) { // skip: the numbers before the matrix
+  function extent(constants, w, offset, n, skip = 0) { // skip: the numbers given the matrix
     if (n > 1024 || u32[constants] !== 0 || u32[constants + 1] < 16 + skip) return null
     const m = constants + 2 + skip, start = u32[w] + u32[w + 1] * 2 ** 32 + u32[w + 3] + offset, stride = u32[w + 4]; if (start % 4 || stride % 4 || !readable(start, n * stride + 12)) return null
     const low = [1e9, 1e9], high = [-1e9, -1e9]
@@ -432,13 +453,22 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     const many = n / 6, corners = vertices / many; if (many < 2 || many > 24 || many % 1 || (corners !== 4 && corners !== 6)) return null
     const all = Array.from({ length: many }, (_, i) => extent(constants, w, offset + i * corners * u32[w + 4], corners)); return all.every(Boolean) ? all : null
   }
+  /** where the constants whose words are at p are for the card, in units of 16 bytes; which: the stage and slot. Many are those of the draw before */
+  const given = { at: new Int32Array(32), many: new Int32Array(32), batch: new Int32Array(32).fill(-1) }
+  function constantsAt(p, which) {
+    const m = u32[p + 1], from = p + 2
+    if (given.batch[which] === batch && given.many[which] === m) { const old = given.at[which]; let i = 0; while (i < m && cb32[old + i] === u32[from + i]) ++i; if (i === m) return old / 4 }
+    const at = align(cb.at, 16) / 4
+    if (m < 64) for (let i = 0; i < m; ++i) cb32[at + i] = u32[from + i]; else cb32.set(u32.subarray(from, from + m), at)
+    cb.at = (at + m) * 4; given.at[which] = at; given.many[which] = m; given.batch[which] = batch; return at / 4
+  }
   /* ---- one draw ---- */
   /** what a program reads, in the queue's order: textures, then samplers; the slots from 16 up are not the engine's */
   const planOf = (e) => (e.plan ??= {
     slots: Object.keys(e.textures).map(Number).filter((s) => s < 16).map((slot) => ({ slot, declared: e.textures[slot], compare: compares(e, slot) })),
     extra: Object.keys(e.textures).map(Number).filter((s) => s >= 16).map((slot) => ({ slot, found: compares(e, slot) ? empty.depth : empty[e.textures[slot]] })),
     samplers: Object.keys(e.samplers).map(Number).filter((s) => s < 16) })
-  const LETTER = { '2d': 0, '2d-array': 1, cube: 2, depth: 3 }, inputMemo = memo(11), makingMemo = memo(12), groupMemo = memo(14), inputs = new Map(), makings = new Map()
+  const LETTER = { '2d': 0, '2d-array': 1, cube: 2, depth: 3 }, inputMemo = memo(11, 49), makingMemo = memo(12, 48), groupMemo = memo(14, 36), inputs = new Map(), makings = new Map()
   /** a program's vertex inputs as the words at q describe them */
   function inputsOf(vs, q) {
     const n = vs.inputs.length; words[0] = vs.index
@@ -482,9 +512,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     const iaddr = u32[k + 6] + u32[k + 7] * 2 ** 32, ibase = u32[k + 9] + u32[k + 10] * 2 ** 32, ibytes = u32[k + 11]
     const V = k + 12, scissorOn = u32[k + 18], X = k + 19, blend = u32[k + 23], mask = u32[k + 24], setup = u32[k + 25], dctl = u32[k + 26], masks = u32[k + 27], sops = u32[k + 28], rasterLow = u32[k + 29], rasterHigh = u32[k + 30]
     let q = k + 31
-    const depth = depthTarget(u32, q); q += 4
-    const colors = []; let width = depth?.w ?? 1e9, height = depth?.h ?? 1e9, same = true
-    for (let i = 0; i < 8; ++i, q += 3) { const s = colorTarget(u32, q); if (s) { colors[i] = s; if ((s.w !== width || s.h !== height) && width !== 1e9) same = false; width = Math.min(width, s.w); height = Math.min(height, s.h) } }
+    const targets = targetsOf(q), { depth, colors, width, height, same, useDepth } = targets; q += TARGETS
     if (!depth && !colors.length) return
     /* vertex inputs */
     const input = inputsOf(vs, q), streams = []; q += 3 * vs.inputs.length
@@ -492,10 +520,10 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     for (let m = used; m; m &= m - 1) { const s = 31 - Math.clz32(m & -m); streams[s] = q; strides.push(u32[q + 4]); q += 5 }
     if (input.bad) return
     /* the pass: another one when the targets change, or when a target is about to be read */
-    const vt = q; let useDepth = depth
-    if (!same) { tell('sizes', `targets of different sizes in one draw: ${colors.map((s) => s?.w ?? 0)}, ${depth?.w}`); if (colors.length) useDepth = null; else return }
+    const vt = q
+    if (!same) { tell('sizes', `targets of different sizes in one draw: ${colors.map((s) => s?.w ?? 0)}, ${depth?.w}`); if (!colors.length) return }
     /* textures and samplers; the queue's layout: vs textures, samplers, constants, then ps's */
-    passTargets = new Set(colors); passTargets.delete(undefined); if (useDepth) passTargets.add(useDepth); passTargets.readOnly = !(dctl >>> 2 & 1) && !(dctl & 1 && masks >>> 16 & 255)
+    passTargets = targets.set; passTargets.readOnly = !(dctl >>> 2 & 1) && !(dctl & 1 && masks >>> 16 & 255)
     const a = stage(vs, vt); let psAt = skipConstants(a.constants), gs = null, gsConstants = 0
     if (vs.kind === 'es') { gs = programs[u32[psAt]]; gsConstants = psAt + 1; psAt = skipConstants(gsConstants) }
     const b = ps ? stage(ps, psAt) : null
@@ -527,8 +555,9 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     if (ahead) return
     const pipeline = made.pipeline ?? pipelines.get(made.key)
     if (pipeline instanceof Promise) {
-      // one thing of the scene appears some pictures later, rather than all of them stopping; not what is drawn only now and then
-      if (useDepth && dctl >>> 1 & 1 && [useDepth, ...colors].every((s) => !s || s.steady > 30)) { passTargets = null; count.later = (count.later ?? 0) + 1; return }
+      // one thing of the scene appears some pictures later, rather than all of them stopping; not what is drawn only now and then. The scene's
+      // solid things go to four targets at once, and it is drawn anew in every picture: there also as a race begins, when its surfaces are new
+      if (useDepth && dctl >>> 1 & 1 && (colors.length === 4 || [useDepth, ...colors].every((s) => !s || s.steady > 30))) { passTargets = null; count.later = (count.later ?? 0) + 1; return }
       throw new Later(pipeline)
     }
     made.pipeline = pipeline
@@ -547,7 +576,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     const base = room(info, INFO, INFO), I = base / 4; info.at = base + INFO; info32.fill(0, I, I + 128)
     for (const st of [a, b]) if (st) {
       const table = st === a ? 0 : 80, orders = I + table + 16
-      for (let p = st.constants; u32[p] !== 0xffffffff; p += 2 + u32[p + 1]) { const at = align(cb.at, 16), m = u32[p + 1]; if (m < 24) for (let i = 0; i < m; ++i) cb32[at / 4 + i] = u32[p + 2 + i]; else cb32.set(u32.subarray(p + 2, p + 2 + m), at / 4); info32[I + table + u32[p]] = at / 16; cb.at = at + m * 4 }
+      for (let p = st.constants; u32[p] !== 0xffffffff; p += 2 + u32[p + 1]) info32[I + table + u32[p]] = constantsAt(p, u32[p] + (table ? 16 : 0))
       for (let i = 0; i < st.plan.slots.length; ++i) info32[orders + st.plan.slots[i].slot] = st.found[i].order ?? 0
     }
     for (let i = 0; i < vs.inputs.length; ++i) info32[I + 48 + vs.inputs[i]] = input.vin[i]
@@ -581,7 +610,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       if (offset % 4) { tell('unaligned', `unaligned vertices (${vs.name})`); return }
       fed.push(gpu); at.push(offset)
     }
-    const gui = !!view && isPanel(vs.name); let places = null
+    const gui = !!view && (vs.panel ??= isPanel(vs.name)); let places = null
     const film = !!view && vs.name === FILM && width === (each ? each.size[0] : canvas.width); if (film) { filmed = frame; halves?.film?.() }
     // over a film a picture narrower than 16:9 has its text (how to skip it) too far to the right
     if (gui && !each) info32[I + 47] = view[1] < 1 && filmed === frame && isText(vs.name) && (extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)?.[0] ?? 0) > 0.8 ? 1 : 0
@@ -590,7 +619,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       else if (!useDepth || !(dctl & 2)) places = halves.beside(relic())
     } else if (gui && each) { info32[I + 45] = ONE; info32[I + 46] = 0 } else if (gui) info32[I + 44] = reaches(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1)
     // the letters of a CTR challenge for two, which the game lays out for one: where both see them, off the first player's fruit
-    if (coop && u32[coop / 4 + 1] === 2 && LETTERS.test(vs.name) && width === (each ? each.size[0] : canvas.width)) places = letters(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1, 32), !!each) ?? places
+    if (coop && u32[coop / 4 + 1] === 2 && (vs.letters ??= LETTERS.test(vs.name)) && width === (each ? each.size[0] : canvas.width)) places = letters(extent(a.constants, streams[input.attributes[0].slot], input.attributes[0].offset, highest() + 1, 32), !!each) ?? places
     let g1 = null
     if (gs) {
       const entries = []
@@ -602,9 +631,10 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       fed.length = 0; indexed = false
     }
     /* the pass and the draw */
-    let wantedPass = `${useDepth?.id} ${readOnly}`; for (let i = 0; i < colors.length; ++i) wantedPass += colors[i] ? ` ${colors[i].id} ${colors[i].format}` : ' -'
+    let wantedPass = targets.keys[+readOnly]
+    if (!wantedPass) { wantedPass = `${useDepth?.id} ${readOnly}`; for (let i = 0; i < colors.length; ++i) wantedPass += colors[i] ? ` ${colors[i].id} ${colors[i].format}` : ' -'; targets.keys[+readOnly] = wantedPass }
     if (wantedPass !== passKey || !pass) {
-      endPass(); passKey = wantedPass; bound = {}
+      endPass(); passKey = wantedPass; bound = unbound()
       pass = commands().beginRenderPass({ colorAttachments: Array.from(colors, (s) => (s ? { view: s.target, loadOp: 'load', storeOp: 'store' } : null)),
         ...(useDepth && { depthStencilAttachment: { view: useDepth.target, ...(readOnly ? { depthReadOnly: true } : { depthLoadOp: 'load', depthStoreOp: 'store' }), ...(useDepth.format.endsWith('stencil8') && (readOnly ? { stencilReadOnly: true } : { stencilLoadOp: 'load', stencilStoreOp: 'store' })) } }) })
       count.passes = (count.passes ?? 0) + 1
@@ -612,39 +642,27 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     passTargets = null
     for (const s of colors) if (s) { s.drawn = true; seenIn(s) }
     if (useDepth) { useDepth.drawn = true; seenIn(useDepth) }
-    const group = (st, l) => {
-      const n = st.found.length, m = st.plan.samplers.length, chosen = []
-      for (let i = 0; i < m; ++i) chosen.push(sampler(u32, st.samplers + 4 * i, st.e.samplers[st.plan.samplers[i]], l.near[st.plan.samplers[i]]))
-      words[0] = l.id; for (let i = 0; i < n; ++i) words[1 + i] = viewId(st.found[i].view); for (let i = 0; i < m; ++i) words[1 + n + i] = chosen[i].id
-      let g = groupMemo.get(1 + n + m); if (g) return g
-      const key = words.slice(0, 1 + n + m).join(); g = groups.get(key)
-      if (!g) {
-        const slots = [...st.plan.slots, ...st.plan.extra]
-        groupMemo.set(1 + n + m, g = device.createBindGroup({ layout: l.layout, entries: [...st.found.map((r, i) => ({ binding: slots[i].slot, resource: r.view })), ...chosen.map((x, i) => ({ binding: 64 + st.plan.samplers[i], resource: x.sampler }))] })); groups.set(key, g)
-      } else groupMemo.set(1 + n + m, g)
-      return g
-    }
     if (bound.pipeline !== pipeline) pass.setPipeline((bound.pipeline = pipeline))
     pass.setBindGroup(0, drawGroup, [base])
     g1 ??= group(a, made.vl); const g2 = ps ? group(b, made.pl) : emptyGroup
     if (bound.g1 !== g1) pass.setBindGroup(1, (bound.g1 = g1))
     if (bound.g2 !== g2) pass.setBindGroup(2, (bound.g2 = g2))
-    for (let i = 0; i < fed.length; ++i) pass.setVertexBuffer(i, fed[i], at[i])
+    for (let i = 0; i < fed.length; ++i) if (bound.buffers[i] !== fed[i] || bound.offsets[i] !== at[i]) pass.setVertexBuffer(i, (bound.buffers[i] = fed[i]), (bound.offsets[i] = at[i]))
     // the engine counts heights from the bottom of the target
     let vx = i32[V], vy = i32[V + 1], vw = i32[V + 2], vh = i32[V + 3]; const upTo = (y, h) => (y + h <= height ? height - y - h : y)
     if (film && vw === width && width / height > 16 / 9) { vw = Math.round(height * 16 / 9); vx += (width - vw) >> 1 } // the game would stretch it over a wider one
-    pass.setViewport(vx, upTo(vy, vh), Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
+    viewport(vx, upTo(vy, vh), Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
     let x0 = 0, y0 = 0, x1 = width, y1 = height
     if (scissorOn) { const w = i32[X + 2], h = i32[X + 3], y = height - i32[X + 1] - h; x0 = Math.min(width, Math.max(0, i32[X])); y0 = Math.min(height, Math.max(0, y)); x1 = Math.min(width, Math.max(x0, i32[X] + w)); y1 = Math.min(height, Math.max(y0, y + h)) }
     if (places) {
-      if (indexed) pass.setIndexBuffer(ibuf, format, ioffset)
+      if (indexed) indices(ibuf, format, ioffset)
       const top = upTo(vy, vh), numbers = new Float32Array(info32.buffer)
       places.forEach(([by, to, low, high, up = 0, from = 0, many = 0], i) => { // the same draw in each half, or some of its squares, with numbers of its own
         let at = base; if (i) { at = info.at; info.at += INFO; info32.copyWithin(at / 4, I, I + 128) }
-        if (gui) { numbers[at / 4 + 45] = by; numbers[at / 4 + 46] = to } else pass.setViewport(vx + to * vw / 2, top - up * vh / 2, Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
+        if (gui) { numbers[at / 4 + 45] = by; numbers[at / 4 + 46] = to } else viewport(vx + to * vw / 2, top - up * vh / 2, Math.max(0, vw), Math.max(0, vh), Math.min(1, Math.max(0, f32[V + 4])), Math.min(1, Math.max(0, f32[V + 5])))
         const px = (x) => Math.round((x + 1) / 2 * width), cut = (x) => (gui ? px((x / width * 2 - 1) * by + to) : x + Math.round(to * vw / 2))
         const l = Math.max(px(low), scissorOn ? Math.min(width, cut(x0)) : 0), r = Math.min(px(high), scissorOn ? Math.max(0, cut(x1)) : width); if (r <= l) return
-        pass.setScissorRect(l, y0, r - l, y1 - y0); pass.setBindGroup(0, drawGroup, [at]); if (useDepth && dctl & 1) pass.setStencilReference([sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4) ? masks >>> 24 : masks & 255)
+        scissor(l, y0, r - l, y1 - y0); pass.setBindGroup(0, drawGroup, [at]); if (useDepth && dctl & 1) stencil([sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4) ? masks >>> 24 : masks & 255)
         if (indexed) pass.drawIndexed(many * 6 || count_, 1, first + from * 6); else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : many * 6 || n, 1, from * 6)
       })
       count.draws = (count.draws ?? 0) + places.length; return
@@ -653,11 +671,25 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
       const moved = (v, low, size, by) => (v <= low + 1 || v >= low + size - 1 ? v : Math.round(low + size / 2 + (v - low - size / 2) * by)), top = upTo(vy, vh)
       x0 = moved(x0, vx, vw, view[0]); x1 = moved(x1, vx, vw, view[0]); y0 = moved(y0, top, vh, view[1]); y1 = moved(y1, top, vh, view[1])
     }
-    pass.setScissorRect(x0, y0, x1 - x0, y1 - y0)
-    if (useDepth && dctl & 1) { const operand = [sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4); pass.setStencilReference(operand ? masks >>> 24 : masks & 255) }
-    if (indexed) { pass.setIndexBuffer(ibuf, format, ioffset); pass.drawIndexed(count_, 1, first) } else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : n)
+    scissor(x0, y0, x1 - x0, y1 - y0)
+    if (useDepth && dctl & 1) { const operand = [sops & 15, sops >>> 4 & 15, sops >>> 8 & 15].includes(4); stencil(operand ? masks >>> 24 : masks & 255) }
+    if (indexed) { indices(ibuf, format, ioffset); pass.drawIndexed(count_, 1, first) } else pass.draw(made.expand ? Math.floor(n / 3) * gs.corners : n)
     count.draws = (count.draws ?? 0) + 1
   }
+  /** the bind group of a stage: what it reads, and how */
+  function group(st, l) {
+    const n = st.found.length, m = st.plan.samplers.length
+    for (let i = 0; i < m; ++i) chosen[i] = sampler(u32, st.samplers + 4 * i, st.e.samplers[st.plan.samplers[i]], l.near[st.plan.samplers[i]])
+    words[0] = l.id; for (let i = 0; i < n; ++i) words[1 + i] = viewId(st.found[i].view); for (let i = 0; i < m; ++i) words[1 + n + i] = chosen[i].id
+    let g = groupMemo.get(1 + n + m); if (g) return g
+    const key = words.slice(0, 1 + n + m).join(); g = groups.get(key)
+    if (!g) {
+      const slots = [...st.plan.slots, ...st.plan.extra]
+      groupMemo.set(1 + n + m, g = device.createBindGroup({ layout: l.layout, entries: [...st.found.map((r, i) => ({ binding: slots[i].slot, resource: r.view })), ...chosen.slice(0, m).map((x, i) => ({ binding: 64 + st.plan.samplers[i], resource: x.sampler }))] })); groups.set(key, g)
+    } else groupMemo.set(1 + n + m, g)
+    return g
+  }
+  const chosen = []
   /** steady: for how many pictures in a row a surface has been drawn to */
   const seenIn = (s) => { if (s.last !== frame) { s.steady = s.last === frame - 1 ? s.steady + 1 : 0; s.last = frame } }
   let viewCount = 0
@@ -695,7 +727,7 @@ export async function renderer({ memory, at, pack, canvas, view, each, coop, too
     if (p[6] || p[7] || !format || format in PACKED || isBlock(d.dfmt)) return tell(`copy ${p[6]} ${p[7]} ${format}`, `copy not done: levels ${p[6]} -> ${p[7]}, ${format}`)
     let source, depth = false, swap = 0
     if (from?.drawn) { source = from; depth = from.depth; swap = from.swap } else {
-      const x = loadTexture(u32, k + 2, s); if (!x.texture) return
+      const x = loadTexture(u32, k + 2); if (!x.texture) return
       source = { texture: x.texture, format: x.format }
     }
     let w = p[4] >= 0 ? p[4] : s.width, h = p[5] >= 0 ? p[5] : s.height
